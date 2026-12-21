@@ -1,0 +1,474 @@
+@page "/erp-inventory/documents"
+@inherits InventoryPageBase
+@using System.Globalization
+@using System.Net.Http.Json
+
+@* A company's stock documents: receipts, issues, adjustments and transfers. The lines are MudTail's document lines grid: it
+   checks while the person types, and the server checks everything again. A draft is posted: posting gives it its number and
+   writes the moves, and after that nothing changes (reversing it posts the opposite). The list of documents is a plain table:
+   MudTail has no component for it. *@
+
+<PageHeader Title="@L["Stock documents"]" />
+
+<div class="mud-container iv-page">
+  <header class="iv-header">
+    <label class="iv-field">@L["Company"]
+      <select id="iv-company" class="mud-input-slot" value="@_company" @onchange="ChooseCompanyAsync" disabled="@Busy">
+        @foreach (var c in _companies)
+        {
+          <option value="@c.Code">@($"{c.Code} - {Name(c.NameEn, c.NameAr)}")</option>
+        }
+      </select>
+    </label>
+    @if (_company.Length > 0)
+    {
+      <div class="iv-actions">
+        <button type="button" id="iv-new-receipt" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" @onclick="() => StartNew(StockKind.Receipt)" disabled="@Busy">@L["New receipt"]</button>
+        <button type="button" id="iv-new-issue" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="() => StartNew(StockKind.Issue)" disabled="@Busy">@L["New issue"]</button>
+        <button type="button" id="iv-new-adjustment" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="() => StartNew(StockKind.Adjustment)" disabled="@Busy">@L["New adjustment"]</button>
+        <button type="button" id="iv-new-transfer" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="() => StartNew(StockKind.Transfer)" disabled="@Busy">@L["New transfer"]</button>
+      </div>
+    }
+  </header>
+
+  @if (Error is not null)
+  {
+    <p class="mud-typography mud-typography-body2 iv-error" role="alert">@Error</p>
+  }
+
+  @if (_loaded && _companies.Count == 0)
+  {
+    <p class="mud-typography mud-typography-body2">@L["Add a company in Master data first."]</p>
+  }
+  else if (_loaded && _warehouses.Count == 0)
+  {
+    <p class="mud-typography mud-typography-body2">@L["Add a warehouse first."]</p>
+  }
+
+  @if (_open)
+  {
+    <section class="mud-paper mud-elevation-2 iv-card">
+      <h2 class="mud-typography mud-typography-h6">
+        @KindName(_kind)
+        @if (_doc?.Number is { } number)
+        {
+          <bdi dir="ltr">@number</bdi>
+        }
+        else if (_doc is not null)
+        {
+          <span class="iv-muted">@L["Draft"]</span>
+        }
+      </h2>
+      @if (_doc is { Status: StockStatus.Posted })
+      {
+        <p class="mud-typography mud-typography-body2 iv-muted">
+          @if (_doc.ReversesNumber is { } reverses)
+          {
+            @L["Reverses {0}", reverses]
+          }
+          else if (_doc.ReversedByNumber is { } reversedBy)
+          {
+            @L["Reversed by {0}", reversedBy]
+          }
+        </p>
+      }
+
+      <div class="iv-entry-head">
+        <label class="iv-field">@(_kind == StockKind.Transfer ? L["From warehouse"] : L["Warehouse"])
+          <select id="iv-warehouse" class="mud-input-slot" value="@_warehouse" @onchange="ChooseWarehouse" disabled="@(!Editable)">
+            @foreach (var w in _warehouses.Where(w => w.IsActive || w.Code == _warehouse))
+            {
+              <option value="@w.Code">@($"{w.Code} - {Name(w.NameEn, w.NameAr)}")</option>
+            }
+          </select>
+        </label>
+        @if (_kind == StockKind.Transfer)
+        {
+          <label class="iv-field">@L["To warehouse"]
+            <select id="iv-to-warehouse" class="mud-input-slot" value="@_toWarehouse" @onchange="ChooseToWarehouse" disabled="@(!Editable)">
+              @foreach (var w in _warehouses.Where(w => w.IsActive || w.Code == _toWarehouse))
+              {
+                <option value="@w.Code">@($"{w.Code} - {Name(w.NameEn, w.NameAr)}")</option>
+              }
+            </select>
+          </label>
+        }
+        <label class="iv-field">@L["Date"]<input id="iv-date" class="mud-input-slot" type="date" @bind="_date" disabled="@(!Editable)" /></label>
+        <label class="iv-field">@L["Reference"]<input id="iv-reference" class="mud-input-slot" dir="auto" maxlength="100" @bind="_reference" disabled="@(!Editable)" /></label>
+        <label class="iv-field iv-grow">@L["Notes"]<input id="iv-notes" class="mud-input-slot" dir="auto" maxlength="500" @bind="_notes" disabled="@(!Editable)" /></label>
+      </div>
+      @if (_kind == StockKind.Issue || (_kind == StockKind.Transfer))
+      {
+        <p class="mud-typography mud-typography-caption iv-muted">@L["Stock goes out at the average cost of the warehouse."]</p>
+      }
+      else if (_kind == StockKind.Adjustment)
+      {
+        <p class="mud-typography mud-typography-caption iv-muted">@L["A positive quantity adds stock, a negative one takes it out. Leave the cost empty to add at the average cost."]</p>
+      }
+
+      <MudTailLinesGrid @key="_key" @ref="_grid" Columns="Columns" Lists="_lists" Rows="_rows" Decimals="4"
+                        ReadOnly="!Editable" Posting="false" OnSave="SaveFromGridAsync" />
+
+      <div class="iv-row-actions">
+        @if (Editable)
+        {
+          <button type="button" id="iv-save" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" @onclick="SaveButtonAsync" disabled="@Busy">@L["Save"]</button>
+        }
+        @if (_doc is { Status: StockStatus.Draft })
+        {
+          <button type="button" id="iv-post" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="PostAsync" disabled="@Busy">@L["Post"]</button>
+          <button type="button" id="iv-delete" class="mud-button-root mud-button-text mud-button-error mud-button-medium" @onclick="DeleteAsync" disabled="@Busy">@(_confirmDelete ? L["Press again to remove"] : L["Remove the draft"])</button>
+        }
+        @if (_doc is { Status: StockStatus.Posted, ReversesId: null, ReversedByNumber: null })
+        {
+          <button type="button" id="iv-reverse" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="ReverseAsync" disabled="@Busy">@(_confirmReverse ? L["Press again to reverse"] : L["Reverse"])</button>
+        }
+        <button type="button" id="iv-close" class="mud-button-root mud-button-text mud-button-surface mud-button-medium" @onclick="Close">@L["Close"]</button>
+      </div>
+    </section>
+  }
+
+  @if (_loaded && _company.Length > 0)
+  {
+    <section class="mud-paper mud-elevation-1 iv-card">
+      <div class="iv-header">
+        <label class="iv-field">@L["Show"]
+          <select id="iv-filter-kind" class="mud-input-slot" value="@(_filterKind?.ToString() ?? "")" @onchange="FilterKindAsync">
+            <option value="">@L["All kinds"]</option>
+            <option value="Receipt">@L["Receipts"]</option>
+            <option value="Issue">@L["Issues"]</option>
+            <option value="Adjustment">@L["Adjustments"]</option>
+            <option value="Transfer">@L["Transfers"]</option>
+          </select>
+        </label>
+        <label class="iv-field">@L["Status"]
+          <select id="iv-filter-status" class="mud-input-slot" value="@(_filterStatus?.ToString() ?? "")" @onchange="FilterStatusAsync">
+            <option value="">@L["Any status"]</option>
+            <option value="Draft">@L["Draft"]</option>
+            <option value="Posted">@L["Posted"]</option>
+          </select>
+        </label>
+      </div>
+      @if (_items.Count == 0)
+      {
+        <p class="mud-typography mud-typography-body1">@L["No stock documents yet."]</p>
+      }
+      else
+      {
+        <table class="iv-table">
+          <thead><tr><th>@L["Date"]</th><th>@L["Number"]</th><th>@L["Kind"]</th><th>@L["Warehouse"]</th><th>@L["Lines"]</th><th>@L["Status"]</th></tr></thead>
+          <tbody>
+            @foreach (var d in _items)
+            {
+              <tr data-document="@d.Id">
+                <td><bdi dir="ltr">@d.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</bdi></td>
+                <td>
+                  <button type="button" class="mud-button-root mud-button-text mud-button-primary mud-button-small iv-open-document" @onclick="() => OpenAsync(d.Id)" disabled="@Busy">
+                    @if (d.Number is null)
+                    {
+                      @L["Draft {0}", KindName(d.Kind)]
+                    }
+                    else
+                    {
+                      <bdi dir="ltr">@d.Number</bdi>
+                    }
+                  </button>
+                </td>
+                <td>@KindName(d.Kind)@(d.ReversesNumber is null ? "" : $" ({L["reversal"]})")</td>
+                <td><bdi dir="ltr">@d.WarehouseCode@(d.ToWarehouseCode is { } to && to != d.WarehouseCode ? $" → {to}" : "")</bdi></td>
+                <td><bdi dir="ltr">@d.LineCount</bdi></td>
+                <td class="iv-muted">@L[d.Status.ToString()]@(d.ReversedByNumber is null ? "" : $" · {L["reversed"]}")</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+        @if (_total > PageSize)
+        {
+          <div class="iv-pager">
+            <button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-small" disabled="@(Busy || _skip == 0)" @onclick="() => PageAsync(-PageSize)">@L["Newer"]</button>
+            <span class="iv-muted"><bdi dir="ltr">@(_skip + 1)-@(_skip + _items.Count) / @_total</bdi></span>
+            <button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-small" disabled="@(Busy || _skip + PageSize >= _total)" @onclick="() => PageAsync(PageSize)">@L["Older"]</button>
+          </div>
+        }
+      }
+    </section>
+  }
+</div>
+
+@code {
+  private sealed record Company(string Code, string NameEn, string NameAr);
+
+  private const int PageSize = 20;
+  private const int ItemPageSize = 100;
+  private const int MaxItemPages = 10;
+
+  private List<Company> _companies = [];
+  private List<WarehouseDto> _warehouses = [];
+  private List<ItemDto> _stocked = [];
+  private string _company = "";
+  private bool _loaded;
+
+  private List<StockDocumentSummaryDto> _items = [];
+  private int _total;
+  private int _skip;
+  private StockKind? _filterKind;
+  private StockStatus? _filterStatus;
+
+  private IReadOnlyDictionary<string, IReadOnlyList<DocumentListItem>> _lists = new Dictionary<string, IReadOnlyList<DocumentListItem>>();
+
+  private bool _open;
+  private StockDocumentDto? _doc;
+  private StockKind _kind;
+  private string _warehouse = "";
+  private string _toWarehouse = "";
+  private DateOnly _date;
+  private string _reference = "";
+  private string _notes = "";
+  private IReadOnlyList<DocumentLine> _rows = [];
+  private MudTailLinesGrid? _grid;
+  private int _key;
+  private bool _confirmDelete;
+  private bool _confirmReverse;
+
+  private bool Editable => _doc is null || _doc.Status == StockStatus.Draft;
+
+  private string KindName(StockKind kind) => kind switch
+  {
+    StockKind.Receipt => L["Receipt"],
+    StockKind.Issue => L["Issue"],
+    StockKind.Adjustment => L["Adjustment"],
+    _ => L["Transfer"]
+  };
+
+  private IReadOnlyList<DocumentColumn> Columns
+  {
+    get
+    {
+      var columns = new List<DocumentColumn>
+      {
+        new() { Key = "item", Title = L["Item"], Type = DocumentColumnType.Code, List = "items", ShowName = true, Required = true },
+        new() { Key = "location", Title = _kind == StockKind.Transfer ? L["From location"] : L["Location"], Type = DocumentColumnType.Code, List = "locations", Required = true },
+      };
+      if (_kind == StockKind.Transfer)
+        columns.Add(new() { Key = "toLocation", Title = L["To location"], Type = DocumentColumnType.Code, List = "toLocations", Required = true });
+      columns.Add(new() { Key = "quantity", Title = L["Quantity"], Type = DocumentColumnType.Number, Decimals = 4, Required = true });
+      if (_kind is StockKind.Receipt or StockKind.Adjustment)
+        columns.Add(new() { Key = "cost", Title = L["Cost of one unit"], Type = DocumentColumnType.Number, Decimals = 6, Required = _kind == StockKind.Receipt });
+      return columns;
+    }
+  }
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (!firstRender) return;
+    await RunAsync(async () =>
+    {
+      // MasterData's own list, read as JSON: this module does not reference that module's client.
+      _companies = await HttpClients.CreateClient(HttpClientNames.WebApi).GetFromJsonAsync<List<Company>>("api/erp-masterdata/companies") ?? [];
+      _company = _companies.FirstOrDefault()?.Code ?? "";
+    });
+    await LoadAsync();
+  }
+
+  private async Task LoadAsync()
+  {
+    if (_company.Length > 0)
+    {
+      await RunAsync(async () =>
+      {
+        _warehouses = [.. await Api.ListWarehousesAsync(_company)];
+        _stocked = await LoadItemsAsync();
+        await ListAsync();
+      });
+    }
+    _loaded = true;
+    StateHasChanged();
+  }
+
+  /// <summary>The stocked items without batch or serial numbers: what a document of this slice can move.</summary>
+  private async Task<List<ItemDto>> LoadItemsAsync()
+  {
+    var all = new List<ItemDto>();
+    for (var page = 1; page <= MaxItemPages; page++)
+    {
+      var found = await Api.ListItemsAsync(null, true, page, ItemPageSize);
+      all.AddRange(found.Items.Where(i => i.Tracking == "None"));
+      if (page * ItemPageSize >= found.Total) break;
+    }
+    return all;
+  }
+
+  private void BuildLists()
+  {
+    IReadOnlyList<DocumentListItem> PlacesOf(string warehouse) =>
+      [.. (_warehouses.FirstOrDefault(w => w.Code == warehouse)?.Locations ?? []).Where(l => l.IsActive)
+        .Select(l => new DocumentListItem(l.Code, Name(l.NameEn, l.NameAr)))];
+
+    _lists = new Dictionary<string, IReadOnlyList<DocumentListItem>>
+    {
+      ["items"] = [.. _stocked.Where(i => i.IsActive).Select(i => new DocumentListItem(i.Code, Name(i.NameEn, i.NameAr)))],
+      ["locations"] = PlacesOf(_warehouse),
+      ["toLocations"] = PlacesOf(_kind == StockKind.Transfer ? _toWarehouse : _warehouse),
+    };
+  }
+
+  private async Task ListAsync()
+  {
+    var page = await Api.ListStockDocumentsAsync(_company, _filterKind, _filterStatus, null, _skip, PageSize);
+    (_items, _total) = ([.. page.Items], page.Total);
+  }
+
+  private async Task ChooseCompanyAsync(ChangeEventArgs e)
+  {
+    _company = e.Value?.ToString() ?? "";
+    (_items, _total, _skip) = ([], 0, 0);
+    Close();
+    await LoadAsync();
+  }
+
+  private Task FilterKindAsync(ChangeEventArgs e)
+  {
+    _filterKind = Enum.TryParse<StockKind>(e.Value?.ToString(), out var kind) ? kind : null;
+    _skip = 0;
+    return RunAsync(ListAsync);
+  }
+
+  private Task FilterStatusAsync(ChangeEventArgs e)
+  {
+    _filterStatus = Enum.TryParse<StockStatus>(e.Value?.ToString(), out var status) ? status : null;
+    _skip = 0;
+    return RunAsync(ListAsync);
+  }
+
+  private Task PageAsync(int by)
+  {
+    _skip = Math.Max(0, _skip + by);
+    return RunAsync(ListAsync);
+  }
+
+  private void StartNew(StockKind kind) => Show(null, kind);
+
+  private Task OpenAsync(int id) => RunAsync(async () => Show(await Api.GetStockDocumentAsync(_company, id), null));
+
+  /// <summary>Puts a document, or a new one, on the page.</summary>
+  private void Show(StockDocumentDto? doc, StockKind? newKind)
+  {
+    (_doc, _open, _confirmDelete, _confirmReverse) = (doc, true, false, false);
+    _kind = doc?.Kind ?? newKind ?? StockKind.Receipt;
+    var first = _warehouses.FirstOrDefault(w => w.IsActive)?.Code ?? _warehouses.FirstOrDefault()?.Code ?? "";
+    _warehouse = doc?.WarehouseCode ?? first;
+    _toWarehouse = doc?.ToWarehouseCode ?? _warehouse;
+    _date = doc?.Date ?? DateOnly.FromDateTime(DateTime.Today);
+    _reference = doc?.Reference ?? "";
+    _notes = doc?.Notes ?? "";
+    _rows = doc is null ? [] : [.. doc.Lines.Select(Row)];
+    BuildLists();
+    _key++;
+  }
+
+  private static DocumentLine Row(StockLineDto l) =>
+    new DocumentLine { Id = l.LineNumber.ToString(CultureInfo.InvariantCulture) }
+      .With("item", l.ItemCode)
+      .With("location", l.LocationCode)
+      .With("toLocation", l.ToLocationCode)
+      .With("quantity", l.Quantity.ToString("0.####", CultureInfo.InvariantCulture))
+      .With("cost", l.UnitCost?.ToString("0.######", CultureInfo.InvariantCulture));
+
+  private static List<StockLineInput> ToInput(IEnumerable<DocumentLine> rows) =>
+  [
+    .. rows.Select(r => new StockLineInput
+    {
+      Item = r.Text("item"),
+      Location = r.Text("location"),
+      ToLocation = r.Text("toLocation").Length == 0 ? null : r.Text("toLocation"),
+      Quantity = r.Decimal("quantity"),
+      UnitCost = r.Decimal("cost")
+    })
+  ];
+
+  private void Close() => (_open, _doc) = (false, null);
+
+  private void ChooseWarehouse(ChangeEventArgs e)
+  {
+    _warehouse = e.Value?.ToString() ?? "";
+    if (_kind != StockKind.Transfer) _toWarehouse = _warehouse;
+    BuildLists();
+  }
+
+  private void ChooseToWarehouse(ChangeEventArgs e)
+  {
+    _toWarehouse = e.Value?.ToString() ?? "";
+    BuildLists();
+  }
+
+  private async Task SaveDraftAsync(IReadOnlyList<DocumentLine> rows)
+  {
+    var lines = ToInput(rows);
+    var to = _kind == StockKind.Transfer ? _toWarehouse : null;
+    _doc = _doc is null
+      ? await Api.CreateStockDocumentAsync(_company, new StockDocumentInput
+      {
+        Kind = _kind, Warehouse = _warehouse, ToWarehouse = to, Date = _date, Reference = _reference, Notes = _notes, Lines = lines
+      })
+      : await Api.UpdateStockDocumentAsync(_company, _doc.Id, new StockDocumentEdit
+      {
+        Version = _doc.Version, Warehouse = _warehouse, ToWarehouse = to, Date = _date, Reference = _reference, Notes = _notes, Lines = lines
+      });
+    Show(_doc, null);
+  }
+
+  /// <summary>Ctrl+S or the grid's own Save: the grid knows its lines, the page its header.</summary>
+  private async Task SaveFromGridAsync(DocumentLines lines)
+  {
+    var saved = await RunAsync(() => SaveDraftAsync(lines.Rows), then: ListAsync, toast: false);
+    if (_grid is null) return;
+    if (saved) await _grid.MarkSavedAsync();
+    else await _grid.ShowMessageAsync(Error ?? "");
+  }
+
+  private async Task<bool> SaveCurrentAsync()
+  {
+    if (_grid is null) return false;
+    var rows = await _grid.GetRowsAsync();
+    return await RunAsync(() => SaveDraftAsync(rows), then: ListAsync);
+  }
+
+  private async Task SaveButtonAsync()
+  {
+    if (await SaveCurrentAsync()) await MudTail.ToastAsync(L["Saved."], "success");
+  }
+
+  private async Task PostAsync()
+  {
+    if (!await SaveCurrentAsync() || _doc is not { } saved) return;
+    await RunAsync(async () =>
+    {
+      Show(await Api.PostStockDocumentAsync(_company, saved.Id, new VersionRequest { Version = saved.Version }), null);
+      await MudTail.ToastAsync(L["Posted as {0}.", _doc?.Number ?? ""], "success");
+    }, then: ListAsync);
+  }
+
+  private async Task ReverseAsync()
+  {
+    if (_doc is not { Status: StockStatus.Posted } posted) return;
+    if (!_confirmReverse) { _confirmReverse = true; return; }
+    await RunAsync(async () =>
+    {
+      var today = DateOnly.FromDateTime(DateTime.Today);
+      Show(await Api.ReverseStockDocumentAsync(_company, posted.Id, new ReverseRequest { Version = posted.Version, Date = today > posted.Date ? today : posted.Date }), null);
+      await MudTail.ToastAsync(L["Reversed as {0}.", _doc?.Number ?? ""], "success");
+    }, then: ListAsync);
+  }
+
+  private async Task DeleteAsync()
+  {
+    if (_doc is not { Status: StockStatus.Draft } draft) return;
+    if (!_confirmDelete) { _confirmDelete = true; return; }
+    await RunAsync(async () =>
+    {
+      await Api.DeleteStockDocumentAsync(_company, draft.Id, draft.Version);
+      await MudTail.ToastAsync(L["Removed."], "success");
+      Close();
+    }, then: ListAsync);
+  }
+}

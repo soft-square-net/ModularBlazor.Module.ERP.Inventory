@@ -167,6 +167,321 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Orac
                     b.ToTable("erp_inventory_stock_settings", (string)null);
                 });
 
+            modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.StockAggregate.StockBalance", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("NUMBER(10)");
+
+                    OraclePropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("CompanyCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("NVARCHAR2(20)");
+
+                    b.Property<string>("ItemCode")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("NVARCHAR2(30)");
+
+                    b.Property<string>("LocationCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("NVARCHAR2(20)");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("DECIMAL(19,4)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("NVARCHAR2(64)");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("NUMBER(10)");
+
+                    b.Property<string>("WarehouseCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("NVARCHAR2(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "CompanyCode", "ItemCode", "WarehouseCode", "LocationCode")
+                        .IsUnique();
+
+                    b.ToTable("erp_inventory_stock_balances", (string)null);
+                });
+
+            modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.StockAggregate.StockCounter", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("NUMBER(10)");
+
+                    OraclePropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("CompanyCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("NVARCHAR2(20)");
+
+                    b.Property<string>("DocumentType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("NVARCHAR2(20)");
+
+                    b.Property<int>("LastNumber")
+                        .HasColumnType("NUMBER(10)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("NVARCHAR2(64)");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("NUMBER(10)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "CompanyCode", "DocumentType", "Year")
+                        .IsUnique();
+
+                    b.ToTable("erp_inventory_stock_counters", (string)null);
+                });
+
+            modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.StockAggregate.StockDocument", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("NUMBER(10)");
+
+                    OraclePropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("CompanyCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("NVARCHAR2(20)");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("NVARCHAR2(200)");
+
+                    b.Property<string>("Date")
+                        .IsRequired()
+                        .HasColumnType("NVARCHAR2(10)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("NVARCHAR2(12)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("NVARCHAR2(500)");
+
+                    b.Property<string>("Number")
+                        .HasMaxLength(40)
+                        .HasColumnType("NVARCHAR2(40)");
+
+                    b.Property<DateTimeOffset?>("PostedAt")
+                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
+
+                    b.Property<string>("PostedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("NVARCHAR2(200)");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(100)
+                        .HasColumnType("NVARCHAR2(100)");
+
+                    b.Property<string>("ReversedByNumber")
+                        .HasMaxLength(40)
+                        .HasColumnType("NVARCHAR2(40)");
+
+                    b.Property<int?>("ReversesId")
+                        .HasColumnType("NUMBER(10)");
+
+                    b.Property<string>("ReversesNumber")
+                        .HasMaxLength(40)
+                        .HasColumnType("NVARCHAR2(40)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("NVARCHAR2(10)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("NVARCHAR2(64)");
+
+                    b.Property<string>("ToWarehouseCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("NVARCHAR2(20)");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("NUMBER(10)");
+
+                    b.Property<string>("WarehouseCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("NVARCHAR2(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "CompanyCode", "Date");
+
+                    b.HasIndex("TenantId", "CompanyCode", "Number");
+
+                    b.HasIndex("TenantId", "CompanyCode", "ReversesId");
+
+                    b.ToTable("erp_inventory_stock_documents", (string)null);
+                });
+
+            modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.StockAggregate.StockLevel", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("NUMBER(10)");
+
+                    OraclePropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("CompanyCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("NVARCHAR2(20)");
+
+                    b.Property<string>("ItemCode")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("NVARCHAR2(30)");
+
+                    b.Property<decimal>("LastCost")
+                        .HasPrecision(19, 6)
+                        .HasColumnType("DECIMAL(19,6)");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("DECIMAL(19,4)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("NVARCHAR2(64)");
+
+                    b.Property<decimal>("Value")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("DECIMAL(19,4)");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("NUMBER(10)");
+
+                    b.Property<string>("WarehouseCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("NVARCHAR2(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "CompanyCode", "ItemCode", "WarehouseCode")
+                        .IsUnique();
+
+                    b.ToTable("erp_inventory_stock_levels", (string)null);
+                });
+
+            modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.StockAggregate.StockMove", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("NUMBER(10)");
+
+                    OraclePropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("CompanyCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("NVARCHAR2(20)");
+
+                    b.Property<string>("Date")
+                        .IsRequired()
+                        .HasColumnType("NVARCHAR2(10)");
+
+                    b.Property<int>("DocumentId")
+                        .HasColumnType("NUMBER(10)");
+
+                    b.Property<string>("DocumentNumber")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("NVARCHAR2(40)");
+
+                    b.Property<string>("ItemCode")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("NVARCHAR2(30)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("NVARCHAR2(12)");
+
+                    b.Property<int>("LineNumber")
+                        .HasColumnType("NUMBER(10)");
+
+                    b.Property<string>("LocationCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("NVARCHAR2(20)");
+
+                    b.Property<DateTimeOffset>("PostedAt")
+                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("DECIMAL(19,4)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("NVARCHAR2(64)");
+
+                    b.Property<decimal>("UnitCost")
+                        .HasPrecision(19, 6)
+                        .HasColumnType("DECIMAL(19,6)");
+
+                    b.Property<decimal>("Value")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("DECIMAL(19,4)");
+
+                    b.Property<string>("WarehouseCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("NVARCHAR2(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "CompanyCode", "DocumentId");
+
+                    b.HasIndex("TenantId", "CompanyCode", "ItemCode", "WarehouseCode", "Date");
+
+                    b.ToTable("erp_inventory_stock_moves", (string)null);
+                });
+
             modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.WarehouseAggregate.Warehouse", b =>
                 {
                     b.Property<int>("Id")
@@ -279,6 +594,61 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Orac
                     b.HasIndex("SentAt", "OccurredAt");
 
                     b.ToTable("erp_inventory_integration_outbox", (string)null);
+                });
+
+            modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.StockAggregate.StockDocument", b =>
+                {
+                    b.OwnsMany("ModularBlazor.Module.ERP.Inventory.Core.StockAggregate.StockLine", "Lines", b1 =>
+                        {
+                            b1.Property<int>("Id")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("NUMBER(10)");
+
+                            OraclePropertyBuilderExtensions.UseIdentityColumn(b1.Property<int>("Id"));
+
+                            b1.Property<string>("ItemCode")
+                                .IsRequired()
+                                .HasMaxLength(30)
+                                .HasColumnType("NVARCHAR2(30)");
+
+                            b1.Property<int>("LineNumber")
+                                .HasColumnType("NUMBER(10)");
+
+                            b1.Property<string>("LocationCode")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("NVARCHAR2(20)");
+
+                            b1.Property<decimal?>("PostedValue")
+                                .HasPrecision(19, 4)
+                                .HasColumnType("DECIMAL(19,4)");
+
+                            b1.Property<decimal>("Quantity")
+                                .HasPrecision(19, 4)
+                                .HasColumnType("DECIMAL(19,4)");
+
+                            b1.Property<int>("StockDocumentId")
+                                .HasColumnType("NUMBER(10)");
+
+                            b1.Property<string>("ToLocationCode")
+                                .HasMaxLength(20)
+                                .HasColumnType("NVARCHAR2(20)");
+
+                            b1.Property<decimal?>("UnitCost")
+                                .HasPrecision(19, 6)
+                                .HasColumnType("DECIMAL(19,6)");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("StockDocumentId");
+
+                            b1.ToTable("stock_lines", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("StockDocumentId");
+                        });
+
+                    b.Navigation("Lines");
                 });
 
             modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.WarehouseAggregate.Warehouse", b =>

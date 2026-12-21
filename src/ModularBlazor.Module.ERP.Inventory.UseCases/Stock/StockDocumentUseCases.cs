@@ -1,0 +1,230 @@
+using soft.square.net.WebApi.Contracts.Messaging;
+using ModularBlazor.Module.ERP.Inventory.Core.CompanyAggregate;
+using ModularBlazor.Module.ERP.Inventory.Core.SettingsAggregate;
+using ModularBlazor.Module.ERP.Inventory.Core.StockAggregate;
+using ModularBlazor.Module.ERP.Inventory.UseCases.Companies;
+
+namespace ModularBlazor.Module.ERP.Inventory.UseCases.Stock;
+
+public sealed record StockLineDto(int LineNumber, string ItemCode, string LocationCode, string? ToLocationCode, decimal Quantity, decimal? UnitCost, decimal? Value);
+
+public sealed record StockDocumentSummaryDto(
+    int Id, StockKind Kind, StockStatus Status, string? Number, DateOnly Date, string WarehouseCode, string? ToWarehouseCode, string? Reference,
+    string? ReversesNumber, string? ReversedByNumber, int LineCount);
+
+public sealed record StockDocumentDto(
+    int Id, StockKind Kind, StockStatus Status, string? Number, DateOnly Date, string WarehouseCode, string? ToWarehouseCode, string? Reference,
+    string? Notes, int? ReversesId, string? ReversesNumber, string? ReversedByNumber, string? CreatedBy, string? PostedBy, DateTimeOffset? PostedAt,
+    int Version, IReadOnlyList<StockLineDto> Lines)
+{
+    public static StockDocumentDto From(StockDocument d) => new(
+        d.Id, d.Kind, d.Status, d.Number, d.Date, d.WarehouseCode, d.ToWarehouseCode, d.Reference, d.Notes, d.ReversesId, d.ReversesNumber,
+        d.ReversedByNumber, d.CreatedBy, d.PostedBy, d.PostedAt, d.Version,
+        [.. d.Lines.OrderBy(l => l.LineNumber).Select(l => new StockLineDto(l.LineNumber, l.ItemCode, l.LocationCode, l.ToLocationCode, l.Quantity, l.UnitCost, l.PostedValue))]);
+
+    public static StockDocumentSummaryDto Summary(StockDocument d) => new(
+        d.Id, d.Kind, d.Status, d.Number, d.Date, d.WarehouseCode, d.ToWarehouseCode, d.Reference, d.ReversesNumber, d.ReversedByNumber, d.Lines.Count);
+}
+
+public sealed record StockDocumentPageDto(IReadOnlyList<StockDocumentSummaryDto> Items, int Total);
+
+public sealed record ListStockDocumentsQuery(string Company, StockKind? Kind, StockStatus? Status, string? Warehouse, int Skip, int Take)
+    : IQuery<Result<StockDocumentPageDto>>;
+
+public sealed class ListStockDocumentsHandler(IReadRepository<StockDocument> documents) : IQueryHandler<ListStockDocumentsQuery, Result<StockDocumentPageDto>>
+{
+    public const int MaxTake = 100;
+
+    public async ValueTask<Result<StockDocumentPageDto>> Handle(ListStockDocumentsQuery query, CancellationToken ct)
+    {
+        var company = query.Company.Trim().ToUpperInvariant();
+        var warehouse = string.IsNullOrWhiteSpace(query.Warehouse) ? null : query.Warehouse.Trim().ToUpperInvariant();
+        var page = await documents.ListAsync(new StockDocumentPageSpec(company, query.Kind, query.Status, warehouse, Math.Max(query.Skip, 0), Math.Clamp(query.Take, 1, MaxTake)), ct);
+        return new StockDocumentPageDto([.. page.Select(StockDocumentDto.Summary)], await documents.CountAsync(new StockDocumentCountSpec(company, query.Kind, query.Status, warehouse), ct));
+    }
+}
+
+public sealed record GetStockDocumentQuery(string Company, int Id) : IQuery<Result<StockDocumentDto>>;
+
+public sealed class GetStockDocumentHandler(IReadRepository<StockDocument> documents) : IQueryHandler<GetStockDocumentQuery, Result<StockDocumentDto>>
+{
+    public async ValueTask<Result<StockDocumentDto>> Handle(GetStockDocumentQuery query, CancellationToken ct) =>
+        await documents.FirstOrDefaultAsync(new StockDocumentSpec(query.Company.Trim().ToUpperInvariant(), query.Id), ct) is { } document
+            ? StockDocumentDto.From(document)
+            : Result<StockDocumentDto>.NotFound("There is no such document.");
+}
+
+public sealed record CreateStockDocumentCommand(
+    string Company, StockKind Kind, string Warehouse, string? ToWarehouse, DateOnly Date, string? Reference, string? Notes, IReadOnlyList<StockLineInput> Lines)
+    : ICommand<Result<StockDocumentDto>>;
+
+public sealed class CreateStockDocumentHandler(IRepository<StockDocument> documents, CompanyDirectory companies, StockPoster poster, IAccessScopes access)
+    : ICommandHandler<CreateStockDocumentCommand, Result<StockDocumentDto>>
+{
+    public async ValueTask<Result<StockDocumentDto>> Handle(CreateStockDocumentCommand command, CancellationToken ct)
+    {
+        var found = await companies.FindAsync(command.Company, ct);
+        if (!found.IsSuccess) return found.As<CompanyCopy, StockDocumentDto>();
+        if (!found.Value.IsActive) return Result<StockDocumentDto>.Conflict($"The company {found.Value.Code} is not active.");
+
+        var document = StockDocument.Create(command.Kind, found.Value.Code, command.Warehouse, command.ToWarehouse, command.Date, command.Reference, command.Notes,
+            command.Lines, access.UserId);
+        if (await poster.CheckAsync(document, ct) is { } refusal) return refusal.ToResult<StockDocumentDto>();
+
+        await documents.AddAsync(document, ct);
+        return StockDocumentDto.From(document);
+    }
+}
+
+public sealed record UpdateStockDocumentCommand(
+    string Company, int Id, int Version, string Warehouse, string? ToWarehouse, DateOnly Date, string? Reference, string? Notes, IReadOnlyList<StockLineInput> Lines)
+    : ICommand<Result<StockDocumentDto>>;
+
+public sealed class UpdateStockDocumentHandler(IRepository<StockDocument> documents, StockPoster poster) : ICommandHandler<UpdateStockDocumentCommand, Result<StockDocumentDto>>
+{
+    public async ValueTask<Result<StockDocumentDto>> Handle(UpdateStockDocumentCommand command, CancellationToken ct)
+    {
+        if (await documents.FirstOrDefaultAsync(new StockDocumentSpec(command.Company.Trim().ToUpperInvariant(), command.Id), ct) is not { } document)
+            return Result<StockDocumentDto>.NotFound("There is no such document.");
+        if (document.Version != command.Version) return Result<StockDocumentDto>.Conflict(Stale.Message("The document"));
+        if (document.Status != StockStatus.Draft) return Result<StockDocumentDto>.Conflict($"{document.Number ?? "The document"} is not a draft, so it cannot be changed.");
+
+        document.Update(command.Warehouse, command.ToWarehouse, command.Date, command.Reference, command.Notes, command.Lines);
+        if (await poster.CheckAsync(document, ct) is { } refusal) return refusal.ToResult<StockDocumentDto>();
+
+        await documents.UpdateAsync(document, ct);
+        return StockDocumentDto.From(document);
+    }
+}
+
+public sealed record DeleteStockDocumentCommand(string Company, int Id, int Version) : ICommand<Result>;
+
+public sealed class DeleteStockDocumentHandler(IRepository<StockDocument> documents) : ICommandHandler<DeleteStockDocumentCommand, Result>
+{
+    public async ValueTask<Result> Handle(DeleteStockDocumentCommand command, CancellationToken ct)
+    {
+        if (await documents.FirstOrDefaultAsync(new StockDocumentSpec(command.Company.Trim().ToUpperInvariant(), command.Id), ct) is not { } document)
+            return Result.NotFound("There is no such document.");
+        if (document.Version != command.Version) return Result.Conflict(Stale.Message("The document"));
+        if (document.Status != StockStatus.Draft) return Result.Conflict($"{document.Number ?? "The document"} is not a draft and stays; reverse it to undo it.");
+
+        await documents.DeleteAsync(document, ct);
+        return Result.Success();
+    }
+}
+
+/// <summary>
+/// Posts a draft: its number (gap-free, per company, kind and year), then its moves, and the new levels and balances, in
+/// one transaction. A refusal (not enough stock) gives the number back and changes nothing.
+/// </summary>
+public sealed record PostStockDocumentCommand(string Company, int Id, int Version) : ICommand<Result<StockDocumentDto>>;
+
+public sealed class PostStockDocumentHandler(
+    IRepository<StockDocument> documents, IReadRepository<StockSettings> settings, StockPoster poster, IStockStore store, IStockNumbers numbers,
+    ITransactions transactions, IIntegrationEvents events, IAccessScopes access, TimeProvider clock)
+    : ICommandHandler<PostStockDocumentCommand, Result<StockDocumentDto>>
+{
+    public async ValueTask<Result<StockDocumentDto>> Handle(PostStockDocumentCommand command, CancellationToken ct)
+    {
+        var company = command.Company.Trim().ToUpperInvariant();
+        if (await documents.FirstOrDefaultAsync(new StockDocumentSpec(company, command.Id), ct) is not { } draft)
+            return Result<StockDocumentDto>.NotFound("There is no such document.");
+        if (draft.Version != command.Version) return Result<StockDocumentDto>.Conflict(Stale.Message("The document"));
+        if (draft.Status != StockStatus.Draft) return Result<StockDocumentDto>.Conflict($"{draft.Number} is already posted.");
+        if (await poster.CheckAsync(draft, ct) is { } refusal) return refusal.ToResult<StockDocumentDto>();
+
+        // Rows and the counter are made first, outside the transaction: a race to make one is simply lost.
+        var type = StockDocumentTypes.For(draft.Kind);
+        var (levels, balances) = StockPoster.KeysOf(draft);
+        await store.EnsureAsync(company, levels, balances, ct);
+        await numbers.EnsureAsync(company, type, draft.Date.Year, ct);
+
+        return await transactions.RunAsync<Result<StockDocumentDto>>(async token =>
+        {
+            if (await documents.FirstOrDefaultAsync(new StockDocumentSpec(company, command.Id), token) is not { } document)
+                return Result<StockDocumentDto>.NotFound("There is no such document.");
+            if (document.Version != command.Version) return Result<StockDocumentDto>.Conflict(Stale.Message("The document"));
+            if (document.Status != StockStatus.Draft) return Result<StockDocumentDto>.Conflict($"{document.Number} is already posted.");
+
+            await store.LoadAsync(company, levels, balances, token);
+            var number = await numbers.NextAsync(company, type, document.Date, token);
+            var allowNegative = (await settings.FirstOrDefaultAsync(new StockSettingsSpec(company), token))?.AllowNegativeStock ?? false;
+
+            var at = clock.GetUtcNow();
+            var (values, stopped) = poster.Apply(document, number, at, allowNegative);
+            if (stopped is not null) return stopped.ToResult<StockDocumentDto>();
+
+            document.Post(number, access.UserId, at, values!);
+            StockEvents.Publish(events, document, number, null, store);
+            await documents.UpdateAsync(document, token); // one SaveChanges: the document, its moves, levels and balances
+            return StockDocumentDto.From(document);
+        }, ct);
+    }
+}
+
+/// <summary>
+/// Reverses a posted document: a new posted document of the same kind with the opposite moves, at the values the original
+/// moved. Refused when the stock it took in has gone (unless the company allows negative stock), and for a reversal.
+/// </summary>
+public sealed record ReverseStockDocumentCommand(string Company, int Id, int Version, DateOnly? Date) : ICommand<Result<StockDocumentDto>>;
+
+public sealed class ReverseStockDocumentHandler(
+    IRepository<StockDocument> documents, IReadRepository<StockMove> moves, IReadRepository<StockSettings> settings, StockPoster poster, IStockStore store,
+    IStockNumbers numbers, ITransactions transactions, IIntegrationEvents events, IAccessScopes access, TimeProvider clock)
+    : ICommandHandler<ReverseStockDocumentCommand, Result<StockDocumentDto>>
+{
+    public async ValueTask<Result<StockDocumentDto>> Handle(ReverseStockDocumentCommand command, CancellationToken ct)
+    {
+        var company = command.Company.Trim().ToUpperInvariant();
+        var type = StockDocumentTypes.Reversal;
+        var preview = await documents.FirstOrDefaultAsync(new StockDocumentSpec(company, command.Id), ct);
+        if (preview is null) return Result<StockDocumentDto>.NotFound("There is no such document.");
+        if (preview.Version != command.Version) return Result<StockDocumentDto>.Conflict(Stale.Message("The document"));
+
+        var date = command.Date ?? DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        await numbers.EnsureAsync(company, type, date.Year, ct);
+
+        return await transactions.RunAsync<Result<StockDocumentDto>>(async token =>
+        {
+            if (await documents.FirstOrDefaultAsync(new StockDocumentSpec(company, command.Id), token) is not { } original)
+                return Result<StockDocumentDto>.NotFound("There is no such document.");
+            if (original.Version != command.Version) return Result<StockDocumentDto>.Conflict(Stale.Message("The document"));
+            if (original.Status != StockStatus.Posted) return Result<StockDocumentDto>.Conflict("Only a posted document is reversed; remove a draft instead.");
+            if (original.IsReversal) return Result<StockDocumentDto>.Conflict($"{original.Number} reverses {original.ReversesNumber} and stays.");
+            if (original.ReversedByNumber is not null) return Result<StockDocumentDto>.Conflict($"{original.Number} was already reversed by {original.ReversedByNumber}.");
+            if (date < original.Date) return Result<StockDocumentDto>.Conflict("A reversal is not dated before the document it reverses.");
+
+            var written = await moves.ListAsync(new DocumentMovesSpec(company, original.Id), token);
+            HashSet<LevelKey> levels = [.. written.Select(m => new LevelKey(m.ItemCode, m.WarehouseCode))];
+            HashSet<BalanceKey> balances = [.. written.Select(m => new BalanceKey(m.ItemCode, m.WarehouseCode, m.LocationCode))];
+            await store.LoadAsync(company, levels, balances, token);
+
+            var number = await numbers.NextAsync(company, type, date, token);
+            var allowNegative = (await settings.FirstOrDefaultAsync(new StockSettingsSpec(company), token))?.AllowNegativeStock ?? false;
+            var at = clock.GetUtcNow();
+
+            var reversal = StockDocument.CreateReversal(original, number, date, access.UserId, at);
+            await documents.AddAsync(reversal, token); // its id, for its moves
+            var (values, stopped) = poster.ApplyReversal(reversal, number, [.. written], at, allowNegative);
+            if (stopped is not null) return stopped.ToResult<StockDocumentDto>();
+
+            reversal.PostedReversal(values!);
+            original.MarkReversed(number);
+            StockEvents.Publish(events, reversal, number, original.Number, store);
+            await documents.UpdateAsync(original, token); // one SaveChanges for both documents, the moves, levels and balances
+            return StockDocumentDto.From(reversal);
+        }, ct);
+    }
+}
+
+internal static class StockEvents
+{
+    /// <summary>The event carries what the moves wrote, read back from the tracked moves of this posting.</summary>
+    public static void Publish(IIntegrationEvents events, StockDocument document, string number, string? reverses, IStockStore store)
+    {
+        var moved = store.Added.Select(m => new StockMoved(m.LineNumber, m.ItemCode, m.WarehouseCode, m.LocationCode, m.Quantity, m.Value)).ToList();
+        events.Publish(InventoryEvents.StockPosted,
+            new StockPosted(document.CompanyCode, document.Kind.ToString(), number, document.Date, document.WarehouseCode, document.ToWarehouseCode, reverses, moved),
+            $"stock:{document.CompanyCode}:{number}");
+    }
+}

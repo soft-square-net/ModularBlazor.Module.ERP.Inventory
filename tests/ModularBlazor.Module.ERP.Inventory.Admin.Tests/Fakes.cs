@@ -56,6 +56,34 @@ public sealed class FakeApi : HttpMessageHandler
                                { "code": "A1", "nameEn": "Rack A1", "nameAr": "رف أ1", "isActive": true } ] } ]
             """,
         ["/api/erp-inventory/settings/HQ"] = """{ "companyCode": "HQ", "allowNegativeStock": false, "version": 0 }""",
+        ["/api/erp-inventory/items"] = """
+            { "page": 1, "pageSize": 100, "total": 2, "items": [
+              { "code": "PEN", "nameEn": "Pen", "nameAr": "قلم", "unitCode": "PCS", "isStockable": true, "tracking": "None", "isActive": true },
+              { "code": "SN1", "nameEn": "Laptop", "nameAr": "حاسوب", "unitCode": "PCS", "isStockable": true, "tracking": "Serial", "isActive": true } ] }
+            """,
+        ["/api/erp-inventory/items/sync"] = """{ "added": 2, "updated": 1 }""",
+        ["/api/erp-inventory/documents/HQ"] = """
+            { "total": 2, "items": [
+              { "id": 7, "kind": "Receipt", "status": "Posted", "number": "RCV-2027-000001", "date": "2027-03-15", "warehouseCode": "MAIN", "lineCount": 1 },
+              { "id": 8, "kind": "Issue", "status": "Draft", "number": null, "date": "2027-03-20", "warehouseCode": "MAIN", "lineCount": 1 } ] }
+            """,
+        ["/api/erp-inventory/documents/HQ/7"] = """
+            { "id": 7, "kind": "Receipt", "status": "Posted", "number": "RCV-2027-000001", "date": "2027-03-15", "warehouseCode": "MAIN", "version": 2,
+              "lines": [ { "lineNumber": 1, "itemCode": "PEN", "locationCode": "MAIN", "quantity": 10, "unitCost": 5, "value": 50 } ] }
+            """,
+        ["/api/erp-inventory/documents/HQ/8"] = """
+            { "id": 8, "kind": "Issue", "status": "Draft", "date": "2027-03-20", "warehouseCode": "MAIN", "version": 1,
+              "lines": [ { "lineNumber": 1, "itemCode": "PEN", "locationCode": "A1", "quantity": 2 } ] }
+            """,
+        ["/api/erp-inventory/stock/HQ"] = """
+            { "total": 1, "items": [ { "itemCode": "PEN", "itemNameEn": "Pen", "itemNameAr": "قلم", "unitCode": "PCS", "warehouseCode": "MAIN",
+                                       "quantity": 12, "averageCost": 5.5, "value": 66 } ] }
+            """,
+        ["/api/erp-inventory/stock/HQ/MAIN/PEN/locations"] = """[ { "locationCode": "MAIN", "quantity": 8 }, { "locationCode": "A1", "quantity": 4 } ]""",
+        ["/api/erp-inventory/stock/HQ/moves"] = """
+            { "total": 1, "items": [ { "id": 1, "date": "2027-03-15", "kind": "Receipt", "documentNumber": "RCV-2027-000001", "documentId": 7, "lineNumber": 1,
+                                       "itemCode": "PEN", "warehouseCode": "MAIN", "locationCode": "MAIN", "quantity": 10, "unitCost": 5, "value": 50 } ] }
+            """,
     };
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

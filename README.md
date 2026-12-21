@@ -20,8 +20,9 @@ playground/    Aspire AppHost: the platform (from a Platform checkout) with this
 ```
 
 The module's id, route prefix and database schema are `erp-inventory`. Its permissions are `erp-inventory.warehouses.read`
-and `.write`, `erp-inventory.settings.read` and `.write` (never held while acting as another user), and
-`erp-inventory.items.read`.
+and `.write`, `erp-inventory.settings.read` and `.write` (never held while acting as another user),
+`erp-inventory.items.read` and `.sync`, and `erp-inventory.stock.read`, `.write` (drafts) and `.post` (posting and
+reversing; never held while acting as another user).
 
 ## Warehouses and locations
 
@@ -34,14 +35,45 @@ and `.write`, `erp-inventory.settings.read` and `.write` (never held while actin
 ## Stock settings
 
 One setting per company: **allow an issue to take stock below zero**. It is off until someone turns it on, and nothing is
-stored until then. (Stock moves that read it come in the next slice.)
+stored until then. Posting reads it: with it off, a document that would take a location below zero is refused.
 
 ## Items
 
 Items belong to MasterData. Inventory keeps a copy of each one it hears of (`erp-masterdata.item-changed.v1`), with
 whether it is kept in stock and how it is tracked (not tracked, by batch with expiry date, or by serial number), which
 never change. `GET /items` lists the copies. **An item MasterData made before this module was installed arrives with its
-next change**: there is no way yet to ask MasterData for the whole list.
+next change**, or at once when someone with `erp-inventory.items.sync` presses *Bring in items from MasterData* on the
+Stock on hand screen (`POST /items/sync`): it reads MasterData's whole list as the caller, adds what is missing and brings
+the rest up to MasterData's version. It is safe to run again.
+
+## Stock documents and moves
+
+Stock changes only by posting a **stock document** of one warehouse, with lines of item, location and quantity:
+
+| Kind | A line | Stock goes | At |
+| --- | --- | --- | --- |
+| Receipt | item, location, quantity above zero, **cost of one unit** | in | the cost typed |
+| Issue | item, location, quantity above zero | out | the warehouse's average cost |
+| Adjustment | item, location, quantity (positive adds, negative takes out), and a cost when it adds | in or out | the cost typed (adds, left empty: the average cost), the average cost (takes out) |
+| Transfer | item, location, **to location**, quantity above zero; the document names a to-warehouse (the same one is fine) | out of a location and into another | the average cost; the value goes with it |
+
+- A document is a **draft** until it is posted. Posting, in one transaction, gives it its number (`RCV`, `ISS`, `ADJ`, `TRF`,
+  then the year and six digits, per company, without gaps: a refused posting gives its number back), writes its **moves**
+  and changes the levels and balances. A posted document and its moves are never changed or removed.
+- **Moves** are append-only: item, warehouse, location, a quantity and a value, both negative when stock goes out.
+- A **level** is what a warehouse holds of an item: quantity and value, so the **moving average cost** is value divided by
+  quantity (the last cost when nothing is on hand). It is kept per item per warehouse. An issue of everything takes the whole
+  value, so no rounding is left behind. Quantities have 4 decimals, costs 6, values 4; the level's quantity and value always
+  equal the sums of its moves.
+- A **balance** is what one location holds of an item. With the company setting off, a document that takes a location below
+  zero is refused and changes nothing; with it on, stock goes negative at the average cost (or the last cost).
+- Two postings of one item queue on its rows: of two issues racing for the last stock, one is posted and the other refused.
+- **Reversing** a posted document posts a new document (`REV`) of the same kind with the opposite moves, at the values the
+  original moved, and marks the original as reversed. It is refused when the stock it took in is gone (unless the company
+  allows negative stock), when the document was already reversed, and for a reversal itself.
+- Items tracked by batch or serial number are refused for now; entering them comes with the next slice.
+- Posting publishes `erp-inventory.stock-posted.v1` (company, kind, number, date, warehouses, and every move with its
+  value). Finance books from it in a later slice.
 
 ## The API (under `/api/erp-inventory`)
 
@@ -53,8 +85,15 @@ next change**: there is no way yet to ask MasterData for the whole list.
 | `GET /settings/{company}` | `erp-inventory.settings.read` |
 | `PUT /settings/{company}` | `erp-inventory.settings.write` |
 | `GET /items?search=&stockableOnly=&page=&pageSize=` | `erp-inventory.items.read` |
+| `POST /items/sync` | `erp-inventory.items.sync` |
+| `GET /documents/{company}?kind=&status=&warehouse=&skip=&take=`, `GET /documents/{company}/{id}` | `erp-inventory.stock.read` |
+| `POST /documents/{company}`, `PUT /documents/{company}/{id}`, `DELETE /documents/{company}/{id}?version=` | `erp-inventory.stock.write` |
+| `POST /documents/{company}/{id}/post`, `POST /documents/{company}/{id}/reverse` | `erp-inventory.stock.post` |
+| `GET /stock/{company}?warehouse=&search=&withStockOnly=&skip=&take=` | `erp-inventory.stock.read` |
+| `GET /stock/{company}/{warehouse}/{item}/locations`, `GET /stock/{company}/moves?warehouse=&item=&skip=&take=` | `erp-inventory.stock.read` |
 
-It publishes `erp-inventory.warehouse-changed.v1` (the warehouse with its locations) and `.settings-changed.v1`. It
+It publishes `erp-inventory.warehouse-changed.v1` (the warehouse with its locations), `.settings-changed.v1` and
+`.stock-posted.v1`. It
 handles `erp-masterdata.company-changed.v1` and `erp-masterdata.item-changed.v1`.
 
 ## MasterData
@@ -131,7 +170,7 @@ under `/api/erp-inventory`.
 
 The client parts are two assemblies, uploaded on the client's Client Modules page (`/client-modules`), the API client
 first: `ModularBlazor.Module.ERP.Inventory.Client.dll` (hidden; other client modules may depend on it) and
-`ModularBlazor.Module.ERP.Inventory.Admin.dll` (the Warehouses screen). The playground builds all three for you: `playground/out/erp-inventory.zip`
+`ModularBlazor.Module.ERP.Inventory.Admin.dll` (the Warehouses, Stock documents and Stock on hand screens). The playground builds all three for you: `playground/out/erp-inventory.zip`
 and `playground/out/client/`.
 
 ## Developing
@@ -177,7 +216,7 @@ The swap needs a Platform checkout with the dev reload (ModularBlazor.Platform 1
 In Development the platform seeds the tenants `acme` and `globex`. The playground grants the module's permissions in
 `acme` to the dev accounts through `Access:DevGrants`: `acme-admin@modular.local` gets `erp-inventory.*`,
 `editor@modular.local` gets `erp-inventory.warehouses.read`, `erp-inventory.settings.read` and
-`erp-inventory.items.read`. Their passwords are in the platform's
+`erp-inventory.items.read` and `erp-inventory.stock.read`. Their passwords are in the platform's
 `WebApi.Identity.Server/appsettings.Development.json`. Sign in on http://localhost:5070 as `acme-admin@modular.local`
 and open **Inventory** for the warehouses; the API is browsable at http://localhost:5080/scalar.
 

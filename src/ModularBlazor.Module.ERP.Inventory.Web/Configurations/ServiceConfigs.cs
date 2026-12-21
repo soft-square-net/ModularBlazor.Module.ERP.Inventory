@@ -6,6 +6,7 @@ using ModularBlazor.Module.ERP.Inventory.Infrastructure;
 using ModularBlazor.Module.ERP.Inventory.UseCases;
 using ModularBlazor.Module.ERP.Inventory.UseCases.Companies;
 using ModularBlazor.Module.ERP.Inventory.UseCases.Items;
+using ModularBlazor.Module.ERP.Inventory.UseCases.Stock;
 
 namespace ModularBlazor.Module.ERP.Inventory.Web.Configurations;
 
@@ -16,6 +17,7 @@ public static class ServiceConfigs
         services.Configure<InventoryOptions>(settings.GetSection("Inventory"));
         services.AddInfrastructureServices();
         services.AddScoped<CompanyDirectory>();
+        services.AddScoped<StockPoster>();
         services.TryAddSingleton(TimeProvider.System);
 
         // Integration event handlers, by pattern; the same patterns are the manifest's Subscriptions.

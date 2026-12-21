@@ -17,8 +17,12 @@ public static class InfrastructureServiceExtensions
     {
         services.AddTenantDbContext<InventoryDbContext>();
         services.AddIntegrationEvents<InventoryDbContext>(o => o.Source = "erp-inventory");
+        services.AddScoped<ITransactions, Transactions>();
+        services.AddScoped<IStockNumbers, StockNumbers>();
+        services.AddScoped<IStockStore, StockStore>();
         services.AddHttpContextAccessor();
         services.AddHttpClient<ICompanyLookup, MasterDataCompanyLookup>();
+        services.AddHttpClient<IItemSource, MasterDataItemSource>();
         return services;
     }
 }

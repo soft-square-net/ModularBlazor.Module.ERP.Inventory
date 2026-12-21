@@ -16,3 +16,7 @@
 .iv-table th, .iv-table td { padding: 6px 8px; text-align: start; border-block-end: 1px solid var(--mud-palette-table-lines, var(--mud-palette-lines-default)); }
 .iv-cell-actions { text-align: end; white-space: nowrap; }
 .iv-inactive { color: var(--mud-palette-text-disabled); }
+.iv-entry-head { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; margin-block-end: 8px; }
+.iv-grow { flex: 1 1 14rem; }
+.iv-pager { display: flex; gap: 12px; align-items: center; justify-content: center; margin-block-start: 8px; }
+.iv-chip { display: inline-block; margin-inline-end: 16px; }

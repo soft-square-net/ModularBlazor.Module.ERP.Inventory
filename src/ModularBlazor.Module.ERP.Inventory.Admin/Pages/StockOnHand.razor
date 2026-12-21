@@ -1,0 +1,300 @@
+@page "/erp-inventory/stock"
+@inherits InventoryPageBase
+@using System.Globalization
+@using System.Net.Http.Json
+
+@* What a company's warehouses hold: quantity, average cost and value by item and warehouse, where in the warehouse an item is
+   kept, and the moves behind the numbers. Plain tables: MudTail has no component for a list of figures like this. *@
+
+<PageHeader Title="@L["Stock on hand"]" />
+
+<div class="mud-container iv-page">
+  <header class="iv-header">
+    <label class="iv-field">@L["Company"]
+      <select id="iv-company" class="mud-input-slot" value="@_company" @onchange="ChooseCompanyAsync" disabled="@Busy">
+        @foreach (var c in _companies)
+        {
+          <option value="@c.Code">@($"{c.Code} - {Name(c.NameEn, c.NameAr)}")</option>
+        }
+      </select>
+    </label>
+    @if (_company.Length > 0)
+    {
+      <label class="iv-field">@L["Warehouse"]
+        <select id="iv-warehouse" class="mud-input-slot" value="@_warehouse" @onchange="FilterWarehouseAsync" disabled="@Busy">
+          <option value="">@L["All warehouses"]</option>
+          @foreach (var w in _warehouses)
+          {
+            <option value="@w.Code">@($"{w.Code} - {Name(w.NameEn, w.NameAr)}")</option>
+          }
+        </select>
+      </label>
+      <label class="iv-field">@L["Item code"]<input id="iv-search" class="mud-input-slot" dir="ltr" value="@_search" @onchange="SearchAsync" /></label>
+      <label class="iv-field iv-check"><input id="iv-with-stock" type="checkbox" checked="@_withStockOnly" @onchange="WithStockAsync" /> @L["Only items with stock"]</label>
+      <div class="iv-actions">
+        <button type="button" id="iv-sync" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="SyncAsync" disabled="@Busy">@L["Bring in items from MasterData"]</button>
+      </div>
+    }
+  </header>
+
+  @if (Error is not null)
+  {
+    <p class="mud-typography mud-typography-body2 iv-error" role="alert">@Error</p>
+  }
+
+  @if (_loaded && _companies.Count == 0)
+  {
+    <p class="mud-typography mud-typography-body2">@L["Add a company in Master data first."]</p>
+  }
+
+  @if (_loaded && _company.Length > 0)
+  {
+    <section class="mud-paper mud-elevation-1 iv-card">
+      @if (_levels.Count == 0)
+      {
+        <p class="mud-typography mud-typography-body1">@L["No stock yet. Post a receipt to bring stock in."]</p>
+      }
+      else
+      {
+        <table class="iv-table">
+          <thead><tr><th>@L["Item"]</th><th>@L["Unit"]</th><th>@L["Warehouse"]</th><th>@L["Quantity"]</th><th>@L["Average cost"]</th><th>@L["Value"]</th><th></th></tr></thead>
+          <tbody>
+            @foreach (var l in _levels)
+            {
+              <tr data-item="@l.ItemCode" data-warehouse="@l.WarehouseCode">
+                <td><bdi dir="ltr">@l.ItemCode</bdi> <span dir="auto">@Name(l.ItemNameEn, l.ItemNameAr)</span></td>
+                <td><bdi dir="ltr">@l.UnitCode</bdi></td>
+                <td><bdi dir="ltr">@l.WarehouseCode</bdi></td>
+                <td><bdi dir="ltr">@Quantity(l.Quantity)</bdi></td>
+                <td><bdi dir="ltr">@Cost(l.AverageCost)</bdi></td>
+                <td><bdi dir="ltr">@Money(l.Value)</bdi></td>
+                <td class="iv-cell-actions">
+                  <button type="button" class="mud-button-root mud-button-text mud-button-primary mud-button-small iv-where" @onclick="() => WhereAsync(l)" disabled="@Busy">@L["Where"]</button>
+                  <button type="button" class="mud-button-root mud-button-text mud-button-primary mud-button-small iv-moves" @onclick="() => MovesOfAsync(l)" disabled="@Busy">@L["Moves"]</button>
+                </td>
+              </tr>
+              @if (_whereItem == l.ItemCode && _whereWarehouse == l.WarehouseCode)
+              {
+                <tr class="iv-locations">
+                  <td colspan="7">
+                    @if (_locations.Count == 0)
+                    {
+                      <span class="iv-muted">@L["Nothing is kept at a location."]</span>
+                    }
+                    else
+                    {
+                      @foreach (var p in _locations)
+                      {
+                        <span class="iv-chip"><bdi dir="ltr">@p.LocationCode</bdi>: <bdi dir="ltr">@Quantity(p.Quantity)</bdi></span>
+                      }
+                    }
+                  </td>
+                </tr>
+              }
+            }
+          </tbody>
+        </table>
+        @if (_total > PageSize)
+        {
+          <div class="iv-pager">
+            <button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-small" disabled="@(Busy || _skip == 0)" @onclick="() => PageAsync(-PageSize)">@L["Previous"]</button>
+            <span class="iv-muted"><bdi dir="ltr">@(_skip + 1)-@(_skip + _levels.Count) / @_total</bdi></span>
+            <button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-small" disabled="@(Busy || _skip + PageSize >= _total)" @onclick="() => PageAsync(PageSize)">@L["Next"]</button>
+          </div>
+        }
+      }
+    </section>
+
+    @if (_movesOpen)
+    {
+      <section class="mud-paper mud-elevation-1 iv-card">
+        <h2 class="mud-typography mud-typography-h6">@(_movesItem is null ? L["Moves"] : L["Moves of {0}", _movesItem])</h2>
+        @if (_moves.Count == 0)
+        {
+          <p class="mud-typography mud-typography-body1">@L["No moves."]</p>
+        }
+        else
+        {
+          <table class="iv-table iv-moves-table">
+            <thead><tr><th>@L["Date"]</th><th>@L["Document"]</th><th>@L["Item"]</th><th>@L["Warehouse"]</th><th>@L["Location"]</th><th>@L["Quantity"]</th><th>@L["Value"]</th></tr></thead>
+            <tbody>
+              @foreach (var m in _moves)
+              {
+                <tr>
+                  <td><bdi dir="ltr">@m.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</bdi></td>
+                  <td><bdi dir="ltr">@m.DocumentNumber</bdi></td>
+                  <td><bdi dir="ltr">@m.ItemCode</bdi></td>
+                  <td><bdi dir="ltr">@m.WarehouseCode</bdi></td>
+                  <td><bdi dir="ltr">@m.LocationCode</bdi></td>
+                  <td><bdi dir="ltr">@Quantity(m.Quantity)</bdi></td>
+                  <td><bdi dir="ltr">@Money(m.Value)</bdi></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+          @if (_movesTotal > PageSize)
+          {
+            <div class="iv-pager">
+              <button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-small" disabled="@(Busy || _movesSkip == 0)" @onclick="() => MovesPageAsync(-PageSize)">@L["Newer"]</button>
+              <span class="iv-muted"><bdi dir="ltr">@(_movesSkip + 1)-@(_movesSkip + _moves.Count) / @_movesTotal</bdi></span>
+              <button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-small" disabled="@(Busy || _movesSkip + PageSize >= _movesTotal)" @onclick="() => MovesPageAsync(PageSize)">@L["Older"]</button>
+            </div>
+          }
+        }
+        <div class="iv-row-actions">
+          @if (_movesItem is not null)
+          {
+            <button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-medium iv-all-moves" @onclick="AllMovesAsync" disabled="@Busy">@L["All moves"]</button>
+          }
+          <button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-medium iv-close-moves" @onclick="() => _movesOpen = false">@L["Close"]</button>
+        </div>
+      </section>
+    }
+    else
+    {
+      <div class="iv-row-actions">
+        <button type="button" id="iv-show-moves" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="AllMovesAsync" disabled="@Busy">@L["Show the moves"]</button>
+      </div>
+    }
+  }
+</div>
+
+@code {
+  private sealed record Company(string Code, string NameEn, string NameAr);
+
+  private const int PageSize = 20;
+
+  private List<Company> _companies = [];
+  private List<WarehouseDto> _warehouses = [];
+  private string _company = "";
+  private string _warehouse = "";
+  private string _search = "";
+  private bool _withStockOnly = true;
+  private bool _loaded;
+
+  private List<StockLevelDto> _levels = [];
+  private int _total;
+  private int _skip;
+
+  private string? _whereItem;
+  private string? _whereWarehouse;
+  private List<StockLocationDto> _locations = [];
+
+  private bool _movesOpen;
+  private string? _movesItem;
+  private string? _movesWarehouse;
+  private List<StockMoveDto> _moves = [];
+  private int _movesTotal;
+  private int _movesSkip;
+
+  private static string Quantity(decimal value) => value.ToString("0.####", CultureInfo.InvariantCulture);
+  private static string Cost(decimal value) => value.ToString("0.####", CultureInfo.InvariantCulture);
+  private static string Money(decimal value) => value.ToString("N2", CultureInfo.InvariantCulture);
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (!firstRender) return;
+    await RunAsync(async () =>
+    {
+      _companies = await HttpClients.CreateClient(HttpClientNames.WebApi).GetFromJsonAsync<List<Company>>("api/erp-masterdata/companies") ?? [];
+      _company = _companies.FirstOrDefault()?.Code ?? "";
+    });
+    await LoadAsync();
+  }
+
+  private async Task LoadAsync()
+  {
+    if (_company.Length > 0)
+    {
+      await RunAsync(async () =>
+      {
+        _warehouses = [.. await Api.ListWarehousesAsync(_company)];
+        await ListAsync();
+      });
+    }
+    _loaded = true;
+    StateHasChanged();
+  }
+
+  private async Task ListAsync()
+  {
+    (_whereItem, _whereWarehouse) = (null, null);
+    var page = await Api.ListStockAsync(_company, _warehouse.Length == 0 ? null : _warehouse, _search.Length == 0 ? null : _search, _withStockOnly, _skip, PageSize);
+    (_levels, _total) = ([.. page.Items], page.Total);
+  }
+
+  private async Task ChooseCompanyAsync(ChangeEventArgs e)
+  {
+    _company = e.Value?.ToString() ?? "";
+    (_warehouse, _search, _skip, _levels, _total, _movesOpen) = ("", "", 0, [], 0, false);
+    await LoadAsync();
+  }
+
+  private Task FilterWarehouseAsync(ChangeEventArgs e)
+  {
+    (_warehouse, _skip) = (e.Value?.ToString() ?? "", 0);
+    return RunAsync(ListAsync);
+  }
+
+  private Task SearchAsync(ChangeEventArgs e)
+  {
+    (_search, _skip) = (e.Value?.ToString()?.Trim() ?? "", 0);
+    return RunAsync(ListAsync);
+  }
+
+  private Task WithStockAsync(ChangeEventArgs e)
+  {
+    (_withStockOnly, _skip) = (e.Value is true, 0);
+    return RunAsync(ListAsync);
+  }
+
+  private Task PageAsync(int by)
+  {
+    _skip = Math.Max(0, _skip + by);
+    return RunAsync(ListAsync);
+  }
+
+  private Task WhereAsync(StockLevelDto level)
+  {
+    if (_whereItem == level.ItemCode && _whereWarehouse == level.WarehouseCode)
+    {
+      (_whereItem, _whereWarehouse) = (null, null);
+      return Task.CompletedTask;
+    }
+    return RunAsync(async () =>
+    {
+      _locations = [.. await Api.ListStockLocationsAsync(_company, level.WarehouseCode, level.ItemCode)];
+      (_whereItem, _whereWarehouse) = (level.ItemCode, level.WarehouseCode);
+    });
+  }
+
+  private Task MovesOfAsync(StockLevelDto level)
+  {
+    (_movesItem, _movesWarehouse, _movesSkip) = (level.ItemCode, level.WarehouseCode, 0);
+    return RunAsync(LoadMovesAsync);
+  }
+
+  private Task AllMovesAsync()
+  {
+    (_movesItem, _movesWarehouse, _movesSkip) = (null, _warehouse.Length == 0 ? null : _warehouse, 0);
+    return RunAsync(LoadMovesAsync);
+  }
+
+  private Task MovesPageAsync(int by)
+  {
+    _movesSkip = Math.Max(0, _movesSkip + by);
+    return RunAsync(LoadMovesAsync);
+  }
+
+  private async Task LoadMovesAsync()
+  {
+    var page = await Api.ListStockMovesAsync(_company, _movesWarehouse, _movesItem, _movesSkip, PageSize);
+    (_moves, _movesTotal, _movesOpen) = ([.. page.Items], page.Total, true);
+  }
+
+  private Task SyncAsync() => RunAsync(async () =>
+  {
+    var result = await Api.SyncItemsAsync();
+    await MudTail.ToastAsync(L["{0} items added, {1} updated.", result.Added, result.Updated], "success");
+  });
+}

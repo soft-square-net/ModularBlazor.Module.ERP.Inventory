@@ -5,6 +5,7 @@ using soft.square.net.WebApi.Data;
 using ModularBlazor.Module.ERP.Inventory.Core.CompanyAggregate;
 using ModularBlazor.Module.ERP.Inventory.Core.ItemAggregate;
 using ModularBlazor.Module.ERP.Inventory.Core.SettingsAggregate;
+using ModularBlazor.Module.ERP.Inventory.Core.StockAggregate;
 using ModularBlazor.Module.ERP.Inventory.Core.WarehouseAggregate;
 
 namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data;
@@ -26,6 +27,11 @@ public sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> opti
     public DbSet<ItemCopy> Items => Set<ItemCopy>();
     public DbSet<Warehouse> Warehouses => Set<Warehouse>();
     public DbSet<StockSettings> StockSettings => Set<StockSettings>();
+    public DbSet<StockDocument> StockDocuments => Set<StockDocument>();
+    public DbSet<StockLevel> StockLevels => Set<StockLevel>();
+    public DbSet<StockBalance> StockBalances => Set<StockBalance>();
+    public DbSet<StockMove> StockMoves => Set<StockMove>();
+    public DbSet<StockCounter> StockCounters => Set<StockCounter>();
 
     protected override void ConfigureModel(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());

@@ -10,3 +10,5 @@ using soft.square.net.ModularBlazor.Abstractions.Shell;
 // Its group in the main menu. The title is English; i18n/ar.json translates it.
 [assembly: MenuGroup("inventory", "Inventory", Icon = "warehouse", Order = 52)]
 [assembly: MenuLink("erp-inventory-warehouses", "Warehouses", "erp-inventory", Parent = "inventory", Order = 1)]
+[assembly: MenuLink("erp-inventory-documents", "Stock documents", "erp-inventory/documents", Parent = "inventory", Order = 2)]
+[assembly: MenuLink("erp-inventory-stock", "Stock on hand", "erp-inventory/stock", Parent = "inventory", Order = 3)]

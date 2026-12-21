@@ -4,6 +4,7 @@ using ModularBlazor.Module.ERP.Inventory.Core;
 using ModularBlazor.Module.ERP.Inventory.Core.CompanyAggregate;
 using ModularBlazor.Module.ERP.Inventory.Core.ItemAggregate;
 using ModularBlazor.Module.ERP.Inventory.Core.SettingsAggregate;
+using ModularBlazor.Module.ERP.Inventory.Core.StockAggregate;
 using ModularBlazor.Module.ERP.Inventory.Core.WarehouseAggregate;
 
 namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Config;
@@ -72,3 +73,102 @@ public sealed class StockSettingsConfiguration : IEntityTypeConfiguration<StockS
         settings.HasIndex(s => new { s.TenantId, s.CompanyCode }).IsUnique();
     }
 }
+
+public sealed class StockDocumentConfiguration : IEntityTypeConfiguration<StockDocument>
+{
+    public void Configure(EntityTypeBuilder<StockDocument> document)
+    {
+        document.ToTable("stock_documents");
+        document.Property(d => d.CompanyCode).HasMaxLength(Rules.CompanyCodeMaxLength);
+        document.Property(d => d.Kind).HasConversion<string>().HasMaxLength(12);
+        document.Property(d => d.Status).HasConversion<string>().HasMaxLength(10);
+        document.Property(d => d.Number).HasMaxLength(StockDocument.NumberMaxLength);
+        document.Property(d => d.WarehouseCode).HasMaxLength(Rules.CodeMaxLength);
+        document.Property(d => d.ToWarehouseCode).HasMaxLength(Rules.CodeMaxLength);
+        document.Property(d => d.Reference).HasMaxLength(StockDocument.ReferenceMaxLength);
+        document.Property(d => d.Notes).HasMaxLength(StockDocument.TextMaxLength);
+        document.Property(d => d.ReversesNumber).HasMaxLength(StockDocument.NumberMaxLength);
+        document.Property(d => d.ReversedByNumber).HasMaxLength(StockDocument.NumberMaxLength);
+        document.Property(d => d.CreatedBy).HasMaxLength(StockDocument.UserMaxLength);
+        document.Property(d => d.PostedBy).HasMaxLength(StockDocument.UserMaxLength);
+        document.Property(d => d.Version).IsConcurrencyToken();
+        document.HasIndex(d => new { d.TenantId, d.CompanyCode, d.Date });
+        document.HasIndex(d => new { d.TenantId, d.CompanyCode, d.Number });
+        document.HasIndex(d => new { d.TenantId, d.CompanyCode, d.ReversesId });
+        document.OwnsMany(d => d.Lines, line =>
+        {
+            line.ToTable("stock_lines");
+            line.WithOwner().HasForeignKey("StockDocumentId");
+            line.HasKey(l => l.Id);
+            line.Property(l => l.ItemCode).HasMaxLength(ItemCopy.CodeMaxLength);
+            line.Property(l => l.LocationCode).HasMaxLength(Rules.CodeMaxLength);
+            line.Property(l => l.ToLocationCode).HasMaxLength(Rules.CodeMaxLength);
+            line.Property(l => l.Quantity).HasPrecision(19, 4);
+            line.Property(l => l.UnitCost).HasPrecision(19, 6);
+            line.Property(l => l.PostedValue).HasPrecision(19, 4);
+        });
+        document.Navigation(d => d.Lines).UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+}
+
+public sealed class StockLevelConfiguration : IEntityTypeConfiguration<StockLevel>
+{
+    public void Configure(EntityTypeBuilder<StockLevel> level)
+    {
+        level.ToTable("stock_levels");
+        level.Property(l => l.CompanyCode).HasMaxLength(Rules.CompanyCodeMaxLength);
+        level.Property(l => l.ItemCode).HasMaxLength(ItemCopy.CodeMaxLength);
+        level.Property(l => l.WarehouseCode).HasMaxLength(Rules.CodeMaxLength);
+        level.Property(l => l.Quantity).HasPrecision(19, 4);
+        level.Property(l => l.Value).HasPrecision(19, 4);
+        level.Property(l => l.LastCost).HasPrecision(19, 6);
+        level.Property(l => l.Version).IsConcurrencyToken();
+        level.HasIndex(l => new { l.TenantId, l.CompanyCode, l.ItemCode, l.WarehouseCode }).IsUnique();
+    }
+}
+
+public sealed class StockBalanceConfiguration : IEntityTypeConfiguration<StockBalance>
+{
+    public void Configure(EntityTypeBuilder<StockBalance> balance)
+    {
+        balance.ToTable("stock_balances");
+        balance.Property(b => b.CompanyCode).HasMaxLength(Rules.CompanyCodeMaxLength);
+        balance.Property(b => b.ItemCode).HasMaxLength(ItemCopy.CodeMaxLength);
+        balance.Property(b => b.WarehouseCode).HasMaxLength(Rules.CodeMaxLength);
+        balance.Property(b => b.LocationCode).HasMaxLength(Rules.CodeMaxLength);
+        balance.Property(b => b.Quantity).HasPrecision(19, 4);
+        balance.Property(b => b.Version).IsConcurrencyToken();
+        balance.HasIndex(b => new { b.TenantId, b.CompanyCode, b.ItemCode, b.WarehouseCode, b.LocationCode }).IsUnique();
+    }
+}
+
+public sealed class StockMoveConfiguration : IEntityTypeConfiguration<StockMove>
+{
+    public void Configure(EntityTypeBuilder<StockMove> move)
+    {
+        move.ToTable("stock_moves");
+        move.Property(m => m.CompanyCode).HasMaxLength(Rules.CompanyCodeMaxLength);
+        move.Property(m => m.DocumentNumber).HasMaxLength(StockDocument.NumberMaxLength);
+        move.Property(m => m.Kind).HasConversion<string>().HasMaxLength(12);
+        move.Property(m => m.ItemCode).HasMaxLength(ItemCopy.CodeMaxLength);
+        move.Property(m => m.WarehouseCode).HasMaxLength(Rules.CodeMaxLength);
+        move.Property(m => m.LocationCode).HasMaxLength(Rules.CodeMaxLength);
+        move.Property(m => m.Quantity).HasPrecision(19, 4);
+        move.Property(m => m.Value).HasPrecision(19, 4);
+        move.Property(m => m.UnitCost).HasPrecision(19, 6);
+        move.HasIndex(m => new { m.TenantId, m.CompanyCode, m.ItemCode, m.WarehouseCode, m.Date });
+        move.HasIndex(m => new { m.TenantId, m.CompanyCode, m.DocumentId });
+    }
+}
+
+public sealed class StockCounterConfiguration : IEntityTypeConfiguration<StockCounter>
+{
+    public void Configure(EntityTypeBuilder<StockCounter> counter)
+    {
+        counter.ToTable("stock_counters");
+        counter.Property(c => c.CompanyCode).HasMaxLength(Rules.CompanyCodeMaxLength);
+        counter.Property(c => c.DocumentType).HasMaxLength(20);
+        counter.HasIndex(c => new { c.TenantId, c.CompanyCode, c.DocumentType, c.Year }).IsUnique();
+    }
+}
+

@@ -7,6 +7,15 @@ public static class Rules
     public const int CompanyCodeMaxLength = 20;
     public const int CodeMaxLength = 20;
 
+    /// <summary>The largest quantity or value a decimal(19,4) column holds, kept well under so sums fit.</summary>
+    public const decimal MaxAmount = 999_999_999_999m;
+
+    /// <summary>A value in the company's currency: four decimals, halves away from zero.</summary>
+    public static decimal Money(decimal value) => decimal.Round(value, 4, MidpointRounding.AwayFromZero);
+
+    /// <summary>A cost of one unit: six decimals.</summary>
+    public static decimal Cost(decimal value) => decimal.Round(value, 6, MidpointRounding.AwayFromZero);
+
     /// <summary>A short code people type: English letters, digits and hyphens, upper case.</summary>
     public static string Code(string? code, int maxLength = CodeMaxLength)
     {

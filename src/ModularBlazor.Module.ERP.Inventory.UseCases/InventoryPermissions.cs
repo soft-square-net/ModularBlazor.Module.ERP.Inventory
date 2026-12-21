@@ -7,6 +7,10 @@ public static class InventoryPermissions
     public const string SettingsRead = "erp-inventory.settings.read";
     public const string SettingsWrite = "erp-inventory.settings.write";
     public const string ItemsRead = "erp-inventory.items.read";
+    public const string ItemsSync = "erp-inventory.items.sync";
+    public const string StockRead = "erp-inventory.stock.read";
+    public const string StockWrite = "erp-inventory.stock.write";
+    public const string StockPost = "erp-inventory.stock.post";
 
     public static IReadOnlyList<PermissionDefinition> All { get; } =
     [
@@ -14,6 +18,10 @@ public static class InventoryPermissions
         new(WarehousesWrite, "Add and change warehouses and their locations"),
         new(SettingsRead, "View a company's stock settings"),
         new(SettingsWrite, "Change a company's stock settings") { BlockedWhileActing = true },
-        new(ItemsRead, "View the items stock is kept for")
+        new(ItemsRead, "View the items stock is kept for"),
+        new(ItemsSync, "Bring in the items MasterData made before Inventory was installed"),
+        new(StockRead, "View stock on hand, stock moves and stock documents"),
+        new(StockWrite, "Write and remove draft stock documents"),
+        new(StockPost, "Post and reverse stock documents") { BlockedWhileActing = true }
     ];
 }

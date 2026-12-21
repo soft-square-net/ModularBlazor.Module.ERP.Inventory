@@ -83,6 +83,7 @@ var webApi = builder.AddProject<Projects.WebApi>("webapi", launchProfileName: nu
     .WithEnvironment("Access__DevGrants__1__Permissions__1", "erp-masterdata.read")
     .WithEnvironment("Access__DevGrants__1__Permissions__2", "erp-inventory.settings.read")
     .WithEnvironment("Access__DevGrants__1__Permissions__3", "erp-inventory.items.read")
+    .WithEnvironment("Access__DevGrants__1__Permissions__4", "erp-inventory.stock.read")
     // Where Inventory asks MasterData about a company.
     .WithEnvironment("Modules__Settings__erp-inventory__Inventory__ApiBaseUrl", "http://localhost:5080")
     .WaitFor(identity)

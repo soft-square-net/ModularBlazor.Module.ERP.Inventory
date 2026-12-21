@@ -1,0 +1,320 @@
+namespace ModularBlazor.Module.ERP.Inventory.Core.StockAggregate;
+
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<StockKind>))]
+public enum StockKind
+{
+    /// <summary>Stock comes in at a cost.</summary>
+    Receipt = 1,
+
+    /// <summary>Stock goes out at the average cost.</summary>
+    Issue = 2,
+
+    /// <summary>A count or a correction: a positive quantity adds stock, a negative one takes it out.</summary>
+    Adjustment = 3,
+
+    /// <summary>Stock goes from a location to another, in the warehouse or to another warehouse; its value goes with it.</summary>
+    Transfer = 4
+}
+
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<StockStatus>))]
+public enum StockStatus
+{
+    Draft = 1,
+    Posted = 2
+}
+
+/// <summary>A line as it is typed. Quantities have up to 4 decimals, costs up to 6.</summary>
+/// <param name="Location">Where it comes from, goes out of or is counted. A transfer's source.</param>
+/// <param name="ToLocation">A transfer's target, in the document's other warehouse (or in the same one).</param>
+/// <param name="Quantity">Above zero; for an adjustment, positive adds and negative takes out.</param>
+/// <param name="UnitCost">A receipt's cost of one unit (needed). An adjustment that adds may give one; left out, it is added at the average cost.</param>
+public sealed record StockLineInput(string? Item, string? Location, string? ToLocation, decimal? Quantity, decimal? UnitCost);
+
+public sealed class StockLine
+{
+    private StockLine() { } // EF Core
+
+    internal StockLine(int number, string item, string location, string? toLocation, decimal quantity, decimal? unitCost) =>
+        (LineNumber, ItemCode, LocationCode, ToLocationCode, Quantity, UnitCost) = (number, item, location, toLocation, quantity, unitCost);
+
+    public int Id { get; private set; }
+    public int LineNumber { get; private set; }
+    public string ItemCode { get; private set; } = "";
+    public string LocationCode { get; private set; } = "";
+    public string? ToLocationCode { get; private set; }
+    public decimal Quantity { get; private set; }
+    public decimal? UnitCost { get; private set; }
+
+    /// <summary>What the line moved, once posted: the value of the quantity that left or came in.</summary>
+    public decimal? PostedValue { get; private set; }
+
+    internal void Posted(decimal value) => PostedValue = value;
+}
+
+/// <summary>
+/// A stock document of one warehouse: a receipt, an issue, an adjustment or a transfer, with its lines. A draft can be
+/// changed and removed; posting it gives it its number and writes its moves, and after that nothing changes: a
+/// mistake is corrected by reversing it, which is a posted document of its own that points back.
+/// </summary>
+public sealed class StockDocument : AggregateRoot<int>, ITenantOwned
+{
+    public const int MaxLines = 200;
+    public const int TextMaxLength = 500;
+    public const int NumberMaxLength = 40;
+    public const int UserMaxLength = 200;
+    public const int ReferenceMaxLength = 100;
+
+    private readonly List<StockLine> _lines = [];
+
+    private StockDocument() { } // EF Core
+
+    public string TenantId { get; set; } = "";
+    public string CompanyCode { get; private set; } = "";
+    public StockKind Kind { get; private set; }
+    public StockStatus Status { get; private set; }
+    public string? Number { get; private set; }
+    public DateOnly Date { get; private set; }
+
+    /// <summary>Where the stock is: for a transfer, where it comes from.</summary>
+    public string WarehouseCode { get; private set; } = "";
+
+    /// <summary>A transfer's target warehouse; the same warehouse for a move between its locations. Otherwise null.</summary>
+    public string? ToWarehouseCode { get; private set; }
+
+    public string? Reference { get; private set; }
+    public string? Notes { get; private set; }
+
+    /// <summary>For a reversal: the document it reverses.</summary>
+    public int? ReversesId { get; private set; }
+
+    public string? ReversesNumber { get; private set; }
+
+    /// <summary>For a document that was reversed: the number of the reversal.</summary>
+    public string? ReversedByNumber { get; private set; }
+
+    public string? CreatedBy { get; private set; }
+    public string? PostedBy { get; private set; }
+    public DateTimeOffset? PostedAt { get; private set; }
+    public int Version { get; private set; }
+    public IReadOnlyList<StockLine> Lines => _lines;
+
+    public bool IsReversal => ReversesId is not null;
+
+    public static StockDocument Create(
+        StockKind kind, string companyCode, string warehouseCode, string? toWarehouseCode, DateOnly date, string? reference, string? notes,
+        IReadOnlyList<StockLineInput> lines, string? user)
+    {
+        if (!Enum.IsDefined(kind)) throw new DomainException("A stock document is a receipt, an issue, an adjustment or a transfer.");
+        var document = new StockDocument { CompanyCode = companyCode, Kind = kind, Status = StockStatus.Draft, CreatedBy = user };
+        document.Set(warehouseCode, toWarehouseCode, date, reference, notes, lines);
+        return document;
+    }
+
+    /// <summary>The document that undoes <paramref name="original"/>: posted with its moves, so it is born with a number.</summary>
+    public static StockDocument CreateReversal(StockDocument original, string number, DateOnly date, string? user, DateTimeOffset at)
+    {
+        var reversal = new StockDocument
+        {
+            CompanyCode = original.CompanyCode, Kind = original.Kind, Status = StockStatus.Posted, Number = number, Date = date,
+            WarehouseCode = original.WarehouseCode, ToWarehouseCode = original.ToWarehouseCode, ReversesId = original.Id,
+            ReversesNumber = original.Number, CreatedBy = user, PostedBy = user, PostedAt = at
+        };
+        reversal._lines.AddRange(original.Lines.OrderBy(l => l.LineNumber)
+            .Select(l => new StockLine(l.LineNumber, l.ItemCode, l.LocationCode, l.ToLocationCode, l.Quantity, l.UnitCost)));
+        return reversal;
+    }
+
+    public void Update(string warehouseCode, string? toWarehouseCode, DateOnly date, string? reference, string? notes, IReadOnlyList<StockLineInput> lines)
+    {
+        RequireStatus(StockStatus.Draft, "changed");
+        Set(warehouseCode, toWarehouseCode, date, reference, notes, lines);
+        Version++;
+    }
+
+    /// <param name="values">What each line moved, by line number.</param>
+    public void Post(string number, string? user, DateTimeOffset at, IReadOnlyDictionary<int, decimal> values)
+    {
+        RequireStatus(StockStatus.Draft, "posted");
+        foreach (var line in _lines) line.Posted(values.GetValueOrDefault(line.LineNumber));
+        (Number, Status, PostedBy, PostedAt) = (number, StockStatus.Posted, user, at);
+        Version++;
+    }
+
+    /// <summary>What a reversal writes in the lines: what each original line moved, by line number.</summary>
+    public void PostedReversal(IReadOnlyDictionary<int, decimal> values)
+    {
+        foreach (var line in _lines) line.Posted(values.GetValueOrDefault(line.LineNumber));
+    }
+
+    public void MarkReversed(string reversalNumber)
+    {
+        RequireStatus(StockStatus.Posted, "reversed");
+        if (IsReversal) throw new DomainException($"{Number} reverses another document and stays.");
+        if (ReversedByNumber is not null) throw new DomainException($"{Number} was already reversed by {ReversedByNumber}.");
+        ReversedByNumber = reversalNumber;
+        Version++;
+    }
+
+    public void RequireDraftToDelete()
+    {
+        if (Status != StockStatus.Draft) throw new DomainException($"{Number ?? "The document"} is not a draft and stays; reverse it to undo it.");
+    }
+
+    private void RequireStatus(StockStatus status, string what)
+    {
+        if (Status != status) throw new DomainException($"{Number ?? "The document"} is {Status.ToString().ToLowerInvariant()}, so it cannot be {what}.");
+    }
+
+    private void Set(string warehouseCode, string? toWarehouseCode, DateOnly date, string? reference, string? notes, IReadOnlyList<StockLineInput> lines)
+    {
+        if (date.Year is < 1900 or > 2200) throw new DomainException("Check the document's date.");
+        if (lines.Count == 0) throw new DomainException("A document needs at least one line.");
+        if (lines.Count > MaxLines) throw new DomainException($"A document is at most {MaxLines} lines.");
+
+        var warehouse = Rules.Code(warehouseCode);
+        string? target = null;
+        if (Kind == StockKind.Transfer)
+            target = Rules.Code(string.IsNullOrWhiteSpace(toWarehouseCode) ? warehouse : toWarehouseCode);
+        else if (!string.IsNullOrWhiteSpace(toWarehouseCode))
+            throw new DomainException("Only a transfer has a warehouse to send to.");
+
+        var text = reference?.Trim() ?? "";
+        var note = notes?.Trim() ?? "";
+        if (text.Length > ReferenceMaxLength) throw new DomainException($"A reference is at most {ReferenceMaxLength} characters.");
+        if (note.Length > TextMaxLength) throw new DomainException($"Notes are at most {TextMaxLength} characters.");
+
+        var checkedLines = lines.Select((line, i) => Check(i + 1, line, warehouse, target)).ToList();
+
+        (WarehouseCode, ToWarehouseCode, Date) = (warehouse, target, date);
+        (Reference, Notes) = (text.Length == 0 ? null : text, note.Length == 0 ? null : note);
+        _lines.Clear();
+        _lines.AddRange(checkedLines);
+    }
+
+    private StockLine Check(int number, StockLineInput line, string warehouse, string? target)
+    {
+        DomainException Wrong(string what) => new($"Line {number}: {what}");
+
+        string item, location;
+        try
+        {
+            item = Rules.Code(line.Item, 30);
+            location = Rules.Code(line.Location);
+        }
+        catch (DomainException)
+        {
+            throw Wrong("choose the item and the location.");
+        }
+
+        var quantity = line.Quantity ?? 0;
+        if (quantity == 0) throw Wrong("the quantity is not zero.");
+        if (Kind != StockKind.Adjustment && quantity < 0) throw Wrong("the quantity is above zero.");
+        if (Math.Abs(quantity) > Rules.MaxAmount) throw Wrong("the quantity is too large.");
+        if (decimal.Round(quantity, 4) != quantity) throw Wrong("a quantity has at most 4 decimals.");
+
+        decimal? cost = line.UnitCost;
+        switch (Kind)
+        {
+            case StockKind.Receipt:
+                if (cost is null) throw Wrong("enter the cost of one unit.");
+                break;
+            case StockKind.Adjustment when quantity > 0:
+                break;
+            default:
+                if (cost is not null) throw Wrong("a cost is only given for stock that comes in.");
+                break;
+        }
+        if (cost is { } c)
+        {
+            if (c < 0) throw Wrong("the cost is not negative.");
+            if (c > Rules.MaxAmount) throw Wrong("the cost is too large.");
+            if (decimal.Round(c, 6) != c) throw Wrong("a cost has at most 6 decimals.");
+            if (Rules.Money(Math.Abs(quantity) * c) > Rules.MaxAmount) throw Wrong("the value is too large.");
+        }
+
+        string? toLocation = null;
+        if (Kind == StockKind.Transfer)
+        {
+            try { toLocation = Rules.Code(line.ToLocation); }
+            catch (DomainException) { throw Wrong("choose the location it goes to."); }
+            if (warehouse == target && toLocation == location) throw Wrong("it already is at that location.");
+        }
+        else if (!string.IsNullOrWhiteSpace(line.ToLocation))
+        {
+            throw Wrong("only a transfer has a location to go to.");
+        }
+
+        return new StockLine(number, item, location, toLocation, quantity, cost);
+    }
+}
+
+/// <summary>One document of a company, tracked, with its lines.</summary>
+public sealed class StockDocumentSpec : SingleResultSpecification<StockDocument>
+{
+    public StockDocumentSpec(string companyCode, int id) => Query.Where(d => d.CompanyCode == companyCode && d.Id == id);
+}
+
+/// <summary>A company's documents, newest first.</summary>
+public sealed class StockDocumentPageSpec : Specification<StockDocument>
+{
+    public StockDocumentPageSpec(string companyCode, StockKind? kind, StockStatus? status, string? warehouseCode, int skip, int take) =>
+        Query.Where(d => d.CompanyCode == companyCode && (kind == null || d.Kind == kind) && (status == null || d.Status == status)
+                         && (warehouseCode == null || d.WarehouseCode == warehouseCode))
+            .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id)
+            .Skip(skip).Take(take)
+            .AsNoTracking();
+}
+
+public sealed class StockDocumentCountSpec : Specification<StockDocument>
+{
+    public StockDocumentCountSpec(string companyCode, StockKind? kind, StockStatus? status, string? warehouseCode) =>
+        Query.Where(d => d.CompanyCode == companyCode && (kind == null || d.Kind == kind) && (status == null || d.Status == status)
+                         && (warehouseCode == null || d.WarehouseCode == warehouseCode));
+}
+
+/// <summary>The posted document that reverses another.</summary>
+public sealed class ReversalOfSpec : SingleResultSpecification<StockDocument>
+{
+    public ReversalOfSpec(string companyCode, int originalId) => Query.Where(d => d.CompanyCode == companyCode && d.ReversesId == originalId);
+}
+
+/// <summary>The numbers of one kind of document in one year, per company. It only moves inside the transaction that saves the numbered document, so there are no gaps.</summary>
+public sealed class StockCounter : AggregateRoot<int>, ITenantOwned
+{
+    private StockCounter() { } // EF Core
+
+    public StockCounter(string companyCode, string documentType, int year) => (CompanyCode, DocumentType, Year) = (companyCode, documentType, year);
+
+    public string TenantId { get; set; } = "";
+    public string CompanyCode { get; private set; } = "";
+    public string DocumentType { get; private set; } = "";
+    public int Year { get; private set; }
+    public int LastNumber { get; private set; }
+
+    public static string Format(string prefix, int year, int number) => $"{prefix}-{year}-{number:000000}";
+}
+
+/// <summary>The kinds of document the module numbers, and their prefixes. A reversal is numbered on its own.</summary>
+public static class StockDocumentTypes
+{
+    public const string Reversal = "reversal";
+
+    public static string For(StockKind kind) => kind switch
+    {
+        StockKind.Receipt => "receipt",
+        StockKind.Issue => "issue",
+        StockKind.Adjustment => "adjustment",
+        StockKind.Transfer => "transfer",
+        _ => throw new DomainException("Unknown kind of stock document.")
+    };
+
+    public static string Prefix(string documentType) => documentType switch
+    {
+        "receipt" => "RCV",
+        "issue" => "ISS",
+        "adjustment" => "ADJ",
+        "transfer" => "TRF",
+        Reversal => "REV",
+        _ => throw new DomainException("Unknown kind of stock document.")
+    };
+}

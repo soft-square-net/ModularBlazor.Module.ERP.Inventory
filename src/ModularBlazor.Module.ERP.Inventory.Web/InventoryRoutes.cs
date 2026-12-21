@@ -11,6 +11,8 @@ public sealed class InventoryRoutes : ICarterModule
         // One tag keeps one typed client (InventoryClient) for the module.
         WarehouseEndpoints.Map(app.MapGroup("/warehouses").WithTags("Inventory").AddEndpointFilter<InventoryProblemsFilter>());
         SettingsEndpoints.Map(app.MapGroup("/settings").WithTags("Inventory").AddEndpointFilter<InventoryProblemsFilter>());
+        StockDocumentEndpoints.Map(app.MapGroup("/documents").WithTags("Inventory").AddEndpointFilter<InventoryProblemsFilter>());
+        StockEndpoints.Map(app.MapGroup("/stock").WithTags("Inventory").AddEndpointFilter<InventoryProblemsFilter>());
         ItemEndpoints.Map(app.MapGroup("/items").WithTags("Inventory").AddEndpointFilter<InventoryProblemsFilter>());
     }
 }
