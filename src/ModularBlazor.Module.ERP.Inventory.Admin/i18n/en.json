@@ -103,5 +103,12 @@
   "Document": "Document",
   "All moves": "All moves",
   "Show the moves": "Show the moves",
-  "{0} items added, {1} updated.": "{0} items added, {1} updated."
+  "{0} items added, {1} updated.": "{0} items added, {1} updated.",
+  "Finance": "Finance",
+  "Pending": "Pending",
+  "Rejected": "Rejected",
+  "Send to Finance again": "Send to Finance again",
+  "Sent to Finance again.": "Sent to Finance again.",
+  "Ledger role": "Ledger role",
+  "The name Finance's posting rules know this warehouse's stock by. Warehouses with the same role share one account.": "The name Finance's posting rules know this warehouse's stock by. Warehouses with the same role share one account."
 }

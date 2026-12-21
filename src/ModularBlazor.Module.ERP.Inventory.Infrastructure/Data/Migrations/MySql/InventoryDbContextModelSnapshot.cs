@@ -267,6 +267,28 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.MySq
                         .HasMaxLength(12)
                         .HasColumnType("varchar(12)");
 
+                    b.Property<int>("LedgerAttempt")
+                        .HasColumnType("int");
+
+                    b.Property<string>("LedgerCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
+
+                    b.Property<string>("LedgerEntry")
+                        .HasMaxLength(40)
+                        .HasColumnType("varchar(40)");
+
+                    b.Property<string>("LedgerReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<string>("LedgerStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("varchar(10)")
+                        .HasDefaultValue("None");
+
                     b.Property<string>("Notes")
                         .HasMaxLength(500)
                         .HasColumnType("varchar(500)");
@@ -479,6 +501,13 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.MySq
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("LedgerRole")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)")
+                        .HasDefaultValue("stock");
 
                     b.Property<string>("NameAr")
                         .IsRequired()

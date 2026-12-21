@@ -73,7 +73,31 @@ Stock changes only by posting a **stock document** of one warehouse, with lines 
   allows negative stock), when the document was already reversed, and for a reversal itself.
 - Items tracked by batch or serial number are refused for now; entering them comes with the next slice.
 - Posting publishes `erp-inventory.stock-posted.v1` (company, kind, number, date, warehouses, and every move with its
-  value). Finance books from it in a later slice.
+  value). It is the record of the moves; the booking is the posting request below.
+
+## Posting to Finance
+
+Posting (or reversing) a document also publishes `erp-inventory.posting-requested.v1`, in the same save, with amounts by
+role and no accounts. Finance's posting rules (per company, screen *Posting* in Finance) say which account each
+(document type, role) is:
+
+| Document type | Roles |
+| --- | --- |
+| `stock-receipt` | `stock` (in), `goods-received` (against it) |
+| `stock-issue` | `stock` (out), `stock-issue` (against it) |
+| `stock-adjustment` | `stock` (either way), `stock-adjustment` (against it) |
+| `stock-transfer` | only the warehouses' roles |
+
+- A warehouse's **ledger role** (default `stock`, set on the Warehouses screen) is the role of its stock. Warehouses with
+  one role share an account, so a transfer between them sends nothing; give a warehouse its own role (say `stock-branch`)
+  and a transfer debits one and credits the other.
+- A reversal is a request of its own with the opposite amounts (its document id is the reversal's).
+- Finance answers with `erp-finance.entry-posted.v1` or `erp-finance.posting-rejected.v1`; the document shows
+  *Pending*, *Posted* (with the entry number) or *Rejected* (with the reason). **The stock stands whatever the answer
+  is.** After the accountant adds the rule or reopens the period, *Send to Finance again* sends the next attempt (the
+  attempt number is the request's version, so Finance does not take it for the refused one).
+- A document with nothing to book (no value, or a transfer within one role) sends nothing and shows no status. Documents
+  posted before this slice were never sent.
 
 ## The API (under `/api/erp-inventory`)
 
@@ -88,7 +112,7 @@ Stock changes only by posting a **stock document** of one warehouse, with lines 
 | `POST /items/sync` | `erp-inventory.items.sync` |
 | `GET /documents/{company}?kind=&status=&warehouse=&skip=&take=`, `GET /documents/{company}/{id}` | `erp-inventory.stock.read` |
 | `POST /documents/{company}`, `PUT /documents/{company}/{id}`, `DELETE /documents/{company}/{id}?version=` | `erp-inventory.stock.write` |
-| `POST /documents/{company}/{id}/post`, `POST /documents/{company}/{id}/reverse` | `erp-inventory.stock.post` |
+| `POST /documents/{company}/{id}/post`, `POST /documents/{company}/{id}/reverse`, `POST /documents/{company}/{id}/ledger` (send again) | `erp-inventory.stock.post` |
 | `GET /stock/{company}?warehouse=&search=&withStockOnly=&skip=&take=` | `erp-inventory.stock.read` |
 | `GET /stock/{company}/{warehouse}/{item}/locations`, `GET /stock/{company}/moves?warehouse=&item=&skip=&take=` | `erp-inventory.stock.read` |
 

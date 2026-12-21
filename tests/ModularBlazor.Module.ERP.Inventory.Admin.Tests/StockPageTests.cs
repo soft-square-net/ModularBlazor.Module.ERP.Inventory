@@ -43,6 +43,25 @@ public sealed class StockDocumentPageTests : InventoryTestContext
     }
 
     [Fact]
+    public void ARefusedDocumentShowsFinancesReasonAndCanBeSentAgain()
+    {
+        var page = Render<StockDocuments>();
+        page.WaitForAssertion(() => page.Find("tr[data-document='7'] .iv-open-document"));
+
+        page.Find("tr[data-document='7'] .iv-open-document").Click();
+
+        page.WaitForAssertion(() => page.Find("#iv-ledger-retry"));
+        page.Find("#iv-ledger").TextContent.ShouldContain("The period is closed.");
+        page.Find("#iv-ledger").GetAttribute("data-ledger").ShouldBe("Rejected");
+
+        page.Find("#iv-ledger-retry").Click();
+
+        page.WaitForAssertion(() => Api.Calls.ShouldContain(("POST", "/api/erp-inventory/documents/HQ/7/ledger")));
+        page.WaitForAssertion(() => page.FindAll("#iv-ledger-retry").ShouldBeEmpty());
+        page.Find("#iv-ledger").GetAttribute("data-ledger").ShouldBe("Pending");
+    }
+
+    [Fact]
     public void ADraftCanBePostedOrRemovedAndAPostedOneOnlyReversed()
     {
         var page = Render<StockDocuments>();

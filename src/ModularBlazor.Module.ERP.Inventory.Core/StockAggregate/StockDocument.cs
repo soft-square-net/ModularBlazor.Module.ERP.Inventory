@@ -23,6 +23,22 @@ public enum StockStatus
     Posted = 2
 }
 
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<LedgerStatus>))]
+public enum LedgerStatus
+{
+    /// <summary>Nothing is sent to Finance: a draft, a document with no value to book, or one posted before the ledger was connected.</summary>
+    None = 1,
+
+    /// <summary>Sent to Finance; no answer yet.</summary>
+    Pending = 2,
+
+    /// <summary>Finance wrote the entry.</summary>
+    Posted = 3,
+
+    /// <summary>Finance refused (a closed period, a missing rule); it can be sent again.</summary>
+    Rejected = 4
+}
+
 /// <summary>A line as it is typed. Quantities have up to 4 decimals, costs up to 6.</summary>
 /// <param name="Location">Where it comes from, goes out of or is counted. A transfer's source.</param>
 /// <param name="ToLocation">A transfer's target, in the document's other warehouse (or in the same one).</param>
@@ -92,6 +108,24 @@ public sealed class StockDocument : AggregateRoot<int>, ITenantOwned
     /// <summary>For a document that was reversed: the number of the reversal.</summary>
     public string? ReversedByNumber { get; private set; }
 
+    /// <summary>Where the document's entry in Finance stands. The stock stands whatever the answer is.</summary>
+    public LedgerStatus LedgerStatus { get; private set; } = LedgerStatus.None;
+
+    /// <summary>
+    /// How many times the document was sent to Finance; it is the version in the request. An answer about an older send
+    /// is ignored, and a new send is not mistaken for a repeat of the refused one.
+    /// </summary>
+    public int LedgerAttempt { get; private set; }
+
+    /// <summary>Finance's entry number, once booked.</summary>
+    public string? LedgerEntry { get; private set; }
+
+    /// <summary>Finance's stable code for a refusal, such as <c>period-closed</c>.</summary>
+    public string? LedgerCode { get; private set; }
+
+    /// <summary>Finance's reason for a refusal, in English.</summary>
+    public string? LedgerReason { get; private set; }
+
     public string? CreatedBy { get; private set; }
     public string? PostedBy { get; private set; }
     public DateTimeOffset? PostedAt { get; private set; }
@@ -154,6 +188,31 @@ public sealed class StockDocument : AggregateRoot<int>, ITenantOwned
         ReversedByNumber = reversalNumber;
         Version++;
     }
+
+    /// <summary>The document is being sent to Finance (again): the answer is awaited. Does not change <see cref="Version"/>.</summary>
+    public void SendToLedger()
+    {
+        RequireStatus(StockStatus.Posted, "sent to Finance");
+        LedgerAttempt++;
+        (LedgerStatus, LedgerEntry, LedgerCode, LedgerReason) = (LedgerStatus.Pending, null, null, null);
+    }
+
+    /// <summary>Finance's answer to the send number <paramref name="attempt"/>. Returns false for an answer to an older send.</summary>
+    public bool LedgerBooked(int attempt, string entryNumber)
+    {
+        if (attempt != LedgerAttempt) return false;
+        (LedgerStatus, LedgerEntry, LedgerCode, LedgerReason) = (LedgerStatus.Posted, Limit(entryNumber, NumberMaxLength), null, null);
+        return true;
+    }
+
+    public bool LedgerRefused(int attempt, string code, string reason)
+    {
+        if (attempt != LedgerAttempt || LedgerStatus == LedgerStatus.Posted) return false;
+        (LedgerStatus, LedgerEntry, LedgerCode, LedgerReason) = (LedgerStatus.Rejected, null, Limit(code, 50), Limit(reason, TextMaxLength));
+        return true;
+    }
+
+    private static string Limit(string text, int max) => text.Length <= max ? text : text[..max];
 
     public void RequireDraftToDelete()
     {

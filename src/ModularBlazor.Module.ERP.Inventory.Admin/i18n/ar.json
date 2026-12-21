@@ -103,5 +103,12 @@
   "Document": "المستند",
   "All moves": "كل الحركات",
   "Show the moves": "عرض الحركات",
-  "{0} items added, {1} updated.": "أُضيف {0} صنف وحُدّث {1}."
+  "{0} items added, {1} updated.": "أُضيف {0} صنف وحُدّث {1}.",
+  "Finance": "المالية",
+  "Pending": "قيد الانتظار",
+  "Rejected": "مرفوض",
+  "Send to Finance again": "إرسال إلى المالية مرة أخرى",
+  "Sent to Finance again.": "أُرسل إلى المالية مرة أخرى.",
+  "Ledger role": "دور الحساب",
+  "The name Finance's posting rules know this warehouse's stock by. Warehouses with the same role share one account.": "الاسم الذي تعرف به قواعد الترحيل في المالية مخزون هذا المستودع. المستودعات ذات الدور نفسه تشترك في حساب واحد."
 }

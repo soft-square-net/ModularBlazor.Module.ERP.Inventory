@@ -71,6 +71,20 @@
             @L["Reversed by {0}", reversedBy]
           }
         </p>
+        @if (_doc.LedgerStatus != LedgerStatus.None)
+        {
+          <p id="iv-ledger" class="mud-typography mud-typography-body2 iv-muted" data-ledger="@_doc.LedgerStatus">
+            @L["Finance"]: @L[_doc.LedgerStatus.ToString()]
+            @if (_doc.LedgerStatus == LedgerStatus.Posted && _doc.LedgerEntry is { } entry)
+            {
+              <text> · <bdi dir="ltr">@entry</bdi></text>
+            }
+            @if (_doc.LedgerStatus == LedgerStatus.Rejected && _doc.LedgerReason is { } reason)
+            {
+              <text> · @reason</text>
+            }
+          </p>
+        }
       }
 
       <div class="iv-entry-head">
@@ -122,6 +136,10 @@
         @if (_doc is { Status: StockStatus.Posted, ReversesId: null, ReversedByNumber: null })
         {
           <button type="button" id="iv-reverse" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="ReverseAsync" disabled="@Busy">@(_confirmReverse ? L["Press again to reverse"] : L["Reverse"])</button>
+        }
+        @if (_doc is { LedgerStatus: LedgerStatus.Rejected })
+        {
+          <button type="button" id="iv-ledger-retry" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="RetryLedgerAsync" disabled="@Busy">@L["Send to Finance again"]</button>
         }
         <button type="button" id="iv-close" class="mud-button-root mud-button-text mud-button-surface mud-button-medium" @onclick="Close">@L["Close"]</button>
       </div>
@@ -177,7 +195,7 @@
                 <td>@KindName(d.Kind)@(d.ReversesNumber is null ? "" : $" ({L["reversal"]})")</td>
                 <td><bdi dir="ltr">@d.WarehouseCode@(d.ToWarehouseCode is { } to && to != d.WarehouseCode ? $" → {to}" : "")</bdi></td>
                 <td><bdi dir="ltr">@d.LineCount</bdi></td>
-                <td class="iv-muted">@L[d.Status.ToString()]@(d.ReversedByNumber is null ? "" : $" · {L["reversed"]}")</td>
+                <td class="iv-muted">@L[d.Status.ToString()]@(d.ReversedByNumber is null ? "" : $" · {L["reversed"]}")@(d.LedgerStatus == LedgerStatus.None ? "" : $" · {L["Finance"]}: {L[d.LedgerStatus.ToString()]}")</td>
               </tr>
             }
           </tbody>
@@ -457,6 +475,16 @@
       var today = DateOnly.FromDateTime(DateTime.Today);
       Show(await Api.ReverseStockDocumentAsync(_company, posted.Id, new ReverseRequest { Version = posted.Version, Date = today > posted.Date ? today : posted.Date }), null);
       await MudTail.ToastAsync(L["Reversed as {0}.", _doc?.Number ?? ""], "success");
+    }, then: ListAsync);
+  }
+
+  private async Task RetryLedgerAsync()
+  {
+    if (_doc is not { LedgerStatus: LedgerStatus.Rejected } refused) return;
+    await RunAsync(async () =>
+    {
+      Show(await Api.RetryStockDocumentLedgerAsync(_company, refused.Id), null);
+      await MudTail.ToastAsync(L["Sent to Finance again."], "success");
     }, then: ListAsync);
   }
 

@@ -23,6 +23,7 @@ public static class StockDocumentEndpoints
         group.MapPut("/{company}/{id:int}", UpdateAsync).RequirePermission(InventoryPermissions.StockWrite).WithName("Inventory_UpdateStockDocument");
         group.MapDelete("/{company}/{id:int}", DeleteAsync).RequirePermission(InventoryPermissions.StockWrite).WithName("Inventory_DeleteStockDocument");
         group.MapPost("/{company}/{id:int}/post", PostAsync).RequirePermission(InventoryPermissions.StockPost).WithName("Inventory_PostStockDocument");
+        group.MapPost("/{company}/{id:int}/ledger", RetryLedgerAsync).RequirePermission(InventoryPermissions.StockPost).WithName("Inventory_RetryStockDocumentLedger");
         group.MapPost("/{company}/{id:int}/reverse", ReverseAsync).RequirePermission(InventoryPermissions.StockPost).WithName("Inventory_ReverseStockDocument");
     }
 
@@ -45,6 +46,10 @@ public static class StockDocumentEndpoints
 
     private static async Task<Results<Ok<StockDocumentDto>, ProblemHttpResult>> PostAsync(string company, int id, VersionRequest b, ISender sender, CancellationToken ct) =>
         (await sender.Send(new PostStockDocumentCommand(company, id, b.Version), ct)).ToOkResult();
+
+    /// <summary>Sends a document Finance refused to Finance again.</summary>
+    private static async Task<Results<Ok<StockDocumentDto>, ProblemHttpResult>> RetryLedgerAsync(string company, int id, ISender sender, CancellationToken ct) =>
+        (await sender.Send(new RetryLedgerCommand(company, id), ct)).ToOkResult();
 
     private static async Task<Results<Ok<StockDocumentDto>, ProblemHttpResult>> ReverseAsync(string company, int id, ReverseRequest b, ISender sender, CancellationToken ct) =>
         (await sender.Send(new ReverseStockDocumentCommand(company, id, b.Version, b.Date), ct)).ToOkResult();

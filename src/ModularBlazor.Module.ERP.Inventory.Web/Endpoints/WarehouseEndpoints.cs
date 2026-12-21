@@ -5,7 +5,7 @@ namespace ModularBlazor.Module.ERP.Inventory.Web.Endpoints;
 public static class WarehouseEndpoints
 {
     public sealed record NewWarehouse(string Code, string? NameEn, string? NameAr);
-    public sealed record WarehouseEdit(int Version, string? NameEn, string? NameAr, bool IsActive);
+    public sealed record WarehouseEdit(int Version, string? NameEn, string? NameAr, bool IsActive, string? LedgerRole = null);
     public sealed record NewLocation(int Version, string Code, string? NameEn, string? NameAr);
     public sealed record LocationEdit(int Version, string? NameEn, string? NameAr, bool IsActive);
 
@@ -25,7 +25,7 @@ public static class WarehouseEndpoints
         (await sender.Send(new CreateWarehouseCommand(company, b.Code, b.NameEn, b.NameAr), ct)).ToCreatedResult(w => $"warehouses/{company}/{w.Code}");
 
     private static async Task<Results<Ok<WarehouseDto>, ProblemHttpResult>> UpdateAsync(string company, string code, WarehouseEdit b, ISender sender, CancellationToken ct) =>
-        (await sender.Send(new UpdateWarehouseCommand(company, code, b.Version, b.NameEn, b.NameAr, b.IsActive), ct)).ToOkResult();
+        (await sender.Send(new UpdateWarehouseCommand(company, code, b.Version, b.NameEn, b.NameAr, b.IsActive, b.LedgerRole), ct)).ToOkResult();
 
     private static async Task<Results<Ok<WarehouseDto>, ProblemHttpResult>> AddLocationAsync(string company, string code, NewLocation b, ISender sender, CancellationToken ct) =>
         (await sender.Send(new AddLocationCommand(company, code, b.Version, b.Code, b.NameEn, b.NameAr), ct)).ToOkResult();

@@ -2,6 +2,7 @@ using soft.square.net.WebApi.Contracts.Messaging;
 using ModularBlazor.Module.ERP.Inventory.Core.CompanyAggregate;
 using ModularBlazor.Module.ERP.Inventory.Core.SettingsAggregate;
 using ModularBlazor.Module.ERP.Inventory.Core.StockAggregate;
+using ModularBlazor.Module.ERP.Inventory.Core.WarehouseAggregate;
 using ModularBlazor.Module.ERP.Inventory.UseCases.Companies;
 
 namespace ModularBlazor.Module.ERP.Inventory.UseCases.Stock;
@@ -10,20 +11,22 @@ public sealed record StockLineDto(int LineNumber, string ItemCode, string Locati
 
 public sealed record StockDocumentSummaryDto(
     int Id, StockKind Kind, StockStatus Status, string? Number, DateOnly Date, string WarehouseCode, string? ToWarehouseCode, string? Reference,
-    string? ReversesNumber, string? ReversedByNumber, int LineCount);
+    string? ReversesNumber, string? ReversedByNumber, int LineCount, LedgerStatus LedgerStatus = LedgerStatus.None);
 
 public sealed record StockDocumentDto(
     int Id, StockKind Kind, StockStatus Status, string? Number, DateOnly Date, string WarehouseCode, string? ToWarehouseCode, string? Reference,
     string? Notes, int? ReversesId, string? ReversesNumber, string? ReversedByNumber, string? CreatedBy, string? PostedBy, DateTimeOffset? PostedAt,
-    int Version, IReadOnlyList<StockLineDto> Lines)
+    int Version, IReadOnlyList<StockLineDto> Lines, LedgerStatus LedgerStatus = LedgerStatus.None, string? LedgerEntry = null, string? LedgerCode = null,
+    string? LedgerReason = null)
 {
     public static StockDocumentDto From(StockDocument d) => new(
         d.Id, d.Kind, d.Status, d.Number, d.Date, d.WarehouseCode, d.ToWarehouseCode, d.Reference, d.Notes, d.ReversesId, d.ReversesNumber,
         d.ReversedByNumber, d.CreatedBy, d.PostedBy, d.PostedAt, d.Version,
-        [.. d.Lines.OrderBy(l => l.LineNumber).Select(l => new StockLineDto(l.LineNumber, l.ItemCode, l.LocationCode, l.ToLocationCode, l.Quantity, l.UnitCost, l.PostedValue))]);
+        [.. d.Lines.OrderBy(l => l.LineNumber).Select(l => new StockLineDto(l.LineNumber, l.ItemCode, l.LocationCode, l.ToLocationCode, l.Quantity, l.UnitCost, l.PostedValue))],
+        d.LedgerStatus, d.LedgerEntry, d.LedgerCode, d.LedgerReason);
 
     public static StockDocumentSummaryDto Summary(StockDocument d) => new(
-        d.Id, d.Kind, d.Status, d.Number, d.Date, d.WarehouseCode, d.ToWarehouseCode, d.Reference, d.ReversesNumber, d.ReversedByNumber, d.Lines.Count);
+        d.Id, d.Kind, d.Status, d.Number, d.Date, d.WarehouseCode, d.ToWarehouseCode, d.Reference, d.ReversesNumber, d.ReversedByNumber, d.Lines.Count, d.LedgerStatus);
 }
 
 public sealed record StockDocumentPageDto(IReadOnlyList<StockDocumentSummaryDto> Items, int Total);
@@ -120,8 +123,8 @@ public sealed class DeleteStockDocumentHandler(IRepository<StockDocument> docume
 public sealed record PostStockDocumentCommand(string Company, int Id, int Version) : ICommand<Result<StockDocumentDto>>;
 
 public sealed class PostStockDocumentHandler(
-    IRepository<StockDocument> documents, IReadRepository<StockSettings> settings, StockPoster poster, IStockStore store, IStockNumbers numbers,
-    ITransactions transactions, IIntegrationEvents events, IAccessScopes access, TimeProvider clock)
+    IRepository<StockDocument> documents, IReadRepository<StockSettings> settings, IReadRepository<Warehouse> warehouses, CompanyDirectory companies,
+    StockPoster poster, IStockStore store, IStockNumbers numbers, ITransactions transactions, IIntegrationEvents events, IAccessScopes access, TimeProvider clock)
     : ICommandHandler<PostStockDocumentCommand, Result<StockDocumentDto>>
 {
     public async ValueTask<Result<StockDocumentDto>> Handle(PostStockDocumentCommand command, CancellationToken ct)
@@ -138,6 +141,8 @@ public sealed class PostStockDocumentHandler(
         var (levels, balances) = StockPoster.KeysOf(draft);
         await store.EnsureAsync(company, levels, balances, ct);
         await numbers.EnsureAsync(company, type, draft.Date.Year, ct);
+        var ledger = await LedgerFacts.LoadAsync(companies, warehouses, company, ct);
+        if (!ledger.IsSuccess) return ledger.As<LedgerFacts, StockDocumentDto>();
 
         return await transactions.RunAsync<Result<StockDocumentDto>>(async token =>
         {
@@ -156,6 +161,7 @@ public sealed class PostStockDocumentHandler(
 
             document.Post(number, access.UserId, at, values!);
             StockEvents.Publish(events, document, number, null, store);
+            LedgerRequests.Send(events, document, ledger.Value.Currency, store.Added.Select(m => (m.WarehouseCode, m.Value)), ledger.Value.Roles);
             await documents.UpdateAsync(document, token); // one SaveChanges: the document, its moves, levels and balances
             return StockDocumentDto.From(document);
         }, ct);
@@ -169,8 +175,9 @@ public sealed class PostStockDocumentHandler(
 public sealed record ReverseStockDocumentCommand(string Company, int Id, int Version, DateOnly? Date) : ICommand<Result<StockDocumentDto>>;
 
 public sealed class ReverseStockDocumentHandler(
-    IRepository<StockDocument> documents, IReadRepository<StockMove> moves, IReadRepository<StockSettings> settings, StockPoster poster, IStockStore store,
-    IStockNumbers numbers, ITransactions transactions, IIntegrationEvents events, IAccessScopes access, TimeProvider clock)
+    IRepository<StockDocument> documents, IReadRepository<StockMove> moves, IReadRepository<StockSettings> settings, IReadRepository<Warehouse> warehouses,
+    CompanyDirectory companies, StockPoster poster, IStockStore store, IStockNumbers numbers, ITransactions transactions, IIntegrationEvents events,
+    IAccessScopes access, TimeProvider clock)
     : ICommandHandler<ReverseStockDocumentCommand, Result<StockDocumentDto>>
 {
     public async ValueTask<Result<StockDocumentDto>> Handle(ReverseStockDocumentCommand command, CancellationToken ct)
@@ -183,6 +190,8 @@ public sealed class ReverseStockDocumentHandler(
 
         var date = command.Date ?? DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
         await numbers.EnsureAsync(company, type, date.Year, ct);
+        var ledger = await LedgerFacts.LoadAsync(companies, warehouses, company, ct);
+        if (!ledger.IsSuccess) return ledger.As<LedgerFacts, StockDocumentDto>();
 
         return await transactions.RunAsync<Result<StockDocumentDto>>(async token =>
         {
@@ -211,9 +220,22 @@ public sealed class ReverseStockDocumentHandler(
             reversal.PostedReversal(values!);
             original.MarkReversed(number);
             StockEvents.Publish(events, reversal, number, original.Number, store);
+            LedgerRequests.Send(events, reversal, ledger.Value.Currency, store.Added.Select(m => (m.WarehouseCode, m.Value)), ledger.Value.Roles);
             await documents.UpdateAsync(original, token); // one SaveChanges for both documents, the moves, levels and balances
             return StockDocumentDto.From(reversal);
         }, ct);
+    }
+}
+
+/// <summary>What a request to Finance needs besides the document: the company's currency and each warehouse's role. Read before the transaction.</summary>
+internal sealed record LedgerFacts(string Currency, IReadOnlyDictionary<string, string> Roles)
+{
+    public static async Task<Result<LedgerFacts>> LoadAsync(CompanyDirectory companies, IReadRepository<Warehouse> warehouses, string company, CancellationToken ct)
+    {
+        var found = await companies.FindAsync(company, ct);
+        if (!found.IsSuccess) return found.As<CompanyCopy, LedgerFacts>();
+        var roles = (await warehouses.ListAsync(new WarehousesSpec(found.Value.Code), ct)).ToDictionary(w => w.Code, w => w.LedgerRole);
+        return new LedgerFacts(found.Value.BaseCurrency, roles);
     }
 }
 

@@ -43,6 +43,10 @@ public sealed class Warehouse : AggregateRoot<int>, ITenantOwned
     public string NameEn { get; private set; } = "";
     public string NameAr { get; private set; } = "";
     public bool IsActive { get; private set; }
+
+    /// <summary>The role Finance's posting rules know this warehouse's stock by. Two warehouses with one role share an account.</summary>
+    public string LedgerRole { get; private set; } = Rules.DefaultLedgerRole;
+
     public int Version { get; private set; }
     public IReadOnlyList<Location> Locations => _locations;
 
@@ -54,10 +58,12 @@ public sealed class Warehouse : AggregateRoot<int>, ITenantOwned
         return warehouse;
     }
 
-    public void Update(string? nameEn, string? nameAr, bool isActive)
+    /// <param name="ledgerRole">Left out (null), the role stays.</param>
+    public void Update(string? nameEn, string? nameAr, bool isActive, string? ledgerRole = null)
     {
         (NameEn, NameAr) = Rules.Names(nameEn, nameAr);
         IsActive = isActive;
+        if (ledgerRole is not null) LedgerRole = Rules.LedgerRole(ledgerRole);
         Version++;
     }
 

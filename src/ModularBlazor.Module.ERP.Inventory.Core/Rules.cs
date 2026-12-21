@@ -25,6 +25,22 @@ public static class Rules
             : throw new DomainException($"A code is 1 to {maxLength} English letters, digits or hyphens.");
     }
 
+    public const string DefaultLedgerRole = "stock";
+    public const int LedgerRoleMaxLength = 50;
+
+    /// <summary>
+    /// What Finance's posting rules call the account a warehouse's stock is booked to: lower case letters, digits and
+    /// hyphens. Warehouses with the same role share an account; null or empty is <see cref="DefaultLedgerRole"/>.
+    /// </summary>
+    public static string LedgerRole(string? role)
+    {
+        var text = role?.Trim().ToLowerInvariant() ?? "";
+        if (text.Length == 0) return DefaultLedgerRole;
+        return text.Length <= LedgerRoleMaxLength && text.All(c => char.IsAsciiLetterOrDigit(c) || c == '-')
+            ? text
+            : throw new DomainException($"A ledger role is 1 to {LedgerRoleMaxLength} English letters, digits or hyphens.");
+    }
+
     /// <summary>The English and Arabic names; one of them may be left out and takes the other.</summary>
     public static (string En, string Ar) Names(string? nameEn, string? nameAr)
     {

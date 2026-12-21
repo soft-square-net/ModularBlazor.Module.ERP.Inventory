@@ -46,6 +46,7 @@ public sealed class WarehouseConfiguration : IEntityTypeConfiguration<Warehouse>
         warehouse.Property(w => w.Code).HasMaxLength(Rules.CodeMaxLength);
         warehouse.Property(w => w.NameEn).HasMaxLength(Rules.NameMaxLength);
         warehouse.Property(w => w.NameAr).HasMaxLength(Rules.NameMaxLength);
+        warehouse.Property(w => w.LedgerRole).HasMaxLength(Rules.LedgerRoleMaxLength).HasDefaultValue(Rules.DefaultLedgerRole);
         warehouse.Property(w => w.Version).IsConcurrencyToken();
         warehouse.HasIndex(w => new { w.TenantId, w.CompanyCode, w.Code }).IsUnique();
         warehouse.OwnsMany(w => w.Locations, location =>
@@ -91,6 +92,10 @@ public sealed class StockDocumentConfiguration : IEntityTypeConfiguration<StockD
         document.Property(d => d.ReversedByNumber).HasMaxLength(StockDocument.NumberMaxLength);
         document.Property(d => d.CreatedBy).HasMaxLength(StockDocument.UserMaxLength);
         document.Property(d => d.PostedBy).HasMaxLength(StockDocument.UserMaxLength);
+        document.Property(d => d.LedgerStatus).HasConversion<string>().HasMaxLength(10).HasDefaultValue(LedgerStatus.None);
+        document.Property(d => d.LedgerEntry).HasMaxLength(StockDocument.NumberMaxLength);
+        document.Property(d => d.LedgerCode).HasMaxLength(50);
+        document.Property(d => d.LedgerReason).HasMaxLength(StockDocument.TextMaxLength);
         document.Property(d => d.Version).IsConcurrencyToken();
         document.HasIndex(d => new { d.TenantId, d.CompanyCode, d.Date });
         document.HasIndex(d => new { d.TenantId, d.CompanyCode, d.Number });

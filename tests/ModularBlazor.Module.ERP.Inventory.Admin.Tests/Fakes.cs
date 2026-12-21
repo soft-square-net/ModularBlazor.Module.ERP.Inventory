@@ -69,7 +69,12 @@ public sealed class FakeApi : HttpMessageHandler
             """,
         ["/api/erp-inventory/documents/HQ/7"] = """
             { "id": 7, "kind": "Receipt", "status": "Posted", "number": "RCV-2027-000001", "date": "2027-03-15", "warehouseCode": "MAIN", "version": 2,
+              "ledgerStatus": "Rejected", "ledgerCode": "period-closed", "ledgerReason": "The period is closed.",
               "lines": [ { "lineNumber": 1, "itemCode": "PEN", "locationCode": "MAIN", "quantity": 10, "unitCost": 5, "value": 50 } ] }
+            """,
+        ["/api/erp-inventory/documents/HQ/7/ledger"] = """
+            { "id": 7, "kind": "Receipt", "status": "Posted", "number": "RCV-2027-000001", "date": "2027-03-15", "warehouseCode": "MAIN", "version": 2,
+              "ledgerStatus": "Pending", "lines": [ { "lineNumber": 1, "itemCode": "PEN", "locationCode": "MAIN", "quantity": 10, "unitCost": 5, "value": 50 } ] }
             """,
         ["/api/erp-inventory/documents/HQ/8"] = """
             { "id": 8, "kind": "Issue", "status": "Draft", "date": "2027-03-20", "warehouseCode": "MAIN", "version": 1,

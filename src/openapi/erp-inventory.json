@@ -587,6 +587,46 @@
         }
       }
     },
+    "/api/erp-inventory/documents/{company}/{id}/ledger": {
+      "post": {
+        "tags": [
+          "Inventory"
+        ],
+        "operationId": "Inventory_RetryStockDocumentLedger",
+        "parameters": [
+          {
+            "name": "company",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockDocumentDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/erp-inventory/documents/{company}/{id}/reverse": {
       "post": {
         "tags": [
@@ -967,6 +1007,16 @@
           }
         }
       },
+      "LedgerStatus": {
+        "enum": [
+          "None",
+          "Pending",
+          "Posted",
+          "Rejected"
+        ],
+        "type": "string",
+        "default": "None"
+      },
       "LocationDto": {
         "required": [
           "code",
@@ -1241,6 +1291,27 @@
             "items": {
               "$ref": "#/components/schemas/StockLineDto"
             }
+          },
+          "ledgerStatus": {
+            "$ref": "#/components/schemas/LedgerStatus"
+          },
+          "ledgerEntry": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ledgerCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ledgerReason": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -1426,6 +1497,9 @@
           "lineCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "ledgerStatus": {
+            "$ref": "#/components/schemas/LedgerStatus"
           }
         }
       },
@@ -1760,6 +1834,10 @@
             "items": {
               "$ref": "#/components/schemas/LocationDto"
             }
+          },
+          "ledgerRole": {
+            "type": "string",
+            "default": "stock"
           }
         }
       },
@@ -1790,6 +1868,12 @@
           },
           "isActive": {
             "type": "boolean"
+          },
+          "ledgerRole": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       }

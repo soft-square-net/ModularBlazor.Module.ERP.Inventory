@@ -283,6 +283,28 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Orac
                         .HasMaxLength(12)
                         .HasColumnType("NVARCHAR2(12)");
 
+                    b.Property<int>("LedgerAttempt")
+                        .HasColumnType("NUMBER(10)");
+
+                    b.Property<string>("LedgerCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("NVARCHAR2(50)");
+
+                    b.Property<string>("LedgerEntry")
+                        .HasMaxLength(40)
+                        .HasColumnType("NVARCHAR2(40)");
+
+                    b.Property<string>("LedgerReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("NVARCHAR2(500)");
+
+                    b.Property<string>("LedgerStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("NVARCHAR2(10)")
+                        .HasDefaultValue("None");
+
                     b.Property<string>("Notes")
                         .HasMaxLength(500)
                         .HasColumnType("NVARCHAR2(500)");
@@ -502,6 +524,13 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Orac
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("BOOLEAN");
+
+                    b.Property<string>("LedgerRole")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("NVARCHAR2(50)")
+                        .HasDefaultValue("stock");
 
                     b.Property<string>("NameAr")
                         .IsRequired()

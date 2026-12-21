@@ -15,13 +15,18 @@ public static class InventoryEvents
     public const string ItemChanged = "erp-masterdata.item-changed.v1";
 
     /// <summary>The patterns this module handles (the manifest's <c>Subscriptions</c>).</summary>
-    public static IReadOnlyList<string> Subscriptions { get; } = [CompanyChanged, ItemChanged];
+    public static IReadOnlyList<string> Subscriptions { get; } = [CompanyChanged, ItemChanged, EntryPosted, PostingRejected];
+
+    /// <summary>Finance's answers to this module's posting requests; the module's id is on the document of each.</summary>
+    public const string EntryPosted = "erp-finance.entry-posted.v1";
+    public const string PostingRejected = "erp-finance.posting-rejected.v1";
 }
 
 public sealed record WarehouseLocationChanged(string Code, string NameEn, string NameAr, bool IsActive);
 
 public sealed record WarehouseChanged(
-    string CompanyCode, string Code, string NameEn, string NameAr, bool IsActive, IReadOnlyList<WarehouseLocationChanged> Locations, int Version);
+    string CompanyCode, string Code, string NameEn, string NameAr, bool IsActive, IReadOnlyList<WarehouseLocationChanged> Locations, int Version,
+    string LedgerRole = "stock");
 
 public sealed record SettingsChanged(string CompanyCode, bool AllowNegativeStock, int Version);
 

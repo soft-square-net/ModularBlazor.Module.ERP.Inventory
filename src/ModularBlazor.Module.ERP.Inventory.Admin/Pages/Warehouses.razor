@@ -59,6 +59,8 @@
         <label class="iv-field">@L["Name in Arabic"]<input id="iv-name-ar" class="mud-input-slot" dir="auto" maxlength="200" @bind="f.NameAr" /></label>
         @if (f.Version is not null)
         {
+          <label class="iv-field">@L["Ledger role"]<input id="iv-ledger-role" class="mud-input-slot" dir="ltr" maxlength="50" @bind="f.LedgerRole" /></label>
+          <p class="mud-typography mud-typography-body2 iv-muted">@L["The name Finance's posting rules know this warehouse's stock by. Warehouses with the same role share one account."]</p>
           <label class="iv-field iv-check"><input id="iv-active" type="checkbox" @bind="f.IsActive" /> @L["Active"]</label>
         }
         <div class="iv-row-actions">
@@ -96,7 +98,7 @@
   {
     <section class="mud-paper mud-elevation-1 iv-card" data-warehouse="@w.Code">
       <h2 class="mud-typography mud-typography-h6 @(w.IsActive ? "" : "iv-inactive")">
-        <bdi dir="ltr">@w.Code</bdi> · @Name(w.NameEn, w.NameAr)@(w.IsActive ? "" : " · " + L["Inactive"])
+        <bdi dir="ltr">@w.Code</bdi> · @Name(w.NameEn, w.NameAr)@(w.IsActive ? "" : " · " + L["Inactive"])@(w.LedgerRole == "stock" ? "" : " · " + w.LedgerRole)
       </h2>
       <div class="iv-row-actions">
         <button type="button" class="mud-button-root mud-button-outlined mud-button-primary mud-button-small" @onclick="() => OpenEdit(w)" disabled="@Busy">@L["Edit"]</button>
@@ -132,6 +134,7 @@
     public string NameEn { get; set; } = "";
     public string NameAr { get; set; } = "";
     public bool IsActive { get; set; } = true;
+    public string LedgerRole { get; set; } = "stock";
   }
 
   private sealed class LocationForm
@@ -195,7 +198,7 @@
   private void OpenEdit(WarehouseDto w)
   {
     _location = null;
-    _form = new WarehouseForm { Version = w.Version, Code = w.Code, NameEn = w.NameEn, NameAr = w.NameAr, IsActive = w.IsActive };
+    _form = new WarehouseForm { Version = w.Version, Code = w.Code, NameEn = w.NameEn, NameAr = w.NameAr, IsActive = w.IsActive, LedgerRole = w.LedgerRole };
   }
 
   private void OpenNewLocation(WarehouseDto w)
@@ -216,7 +219,7 @@
     await RunAsync(async () =>
     {
       if (f.Version is int version)
-        await Api.UpdateWarehouseAsync(_company, f.Code, new WarehouseEdit { Version = version, NameEn = f.NameEn, NameAr = f.NameAr, IsActive = f.IsActive });
+        await Api.UpdateWarehouseAsync(_company, f.Code, new WarehouseEdit { Version = version, NameEn = f.NameEn, NameAr = f.NameAr, IsActive = f.IsActive, LedgerRole = f.LedgerRole });
       else
         await Api.CreateWarehouseAsync(_company, new NewWarehouse { Code = f.Code, NameEn = f.NameEn, NameAr = f.NameAr });
       await MudTail.ToastAsync(L["Saved."], "success");

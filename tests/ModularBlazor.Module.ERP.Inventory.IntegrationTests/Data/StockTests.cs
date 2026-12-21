@@ -51,12 +51,22 @@ public sealed class StockTests(PostgreSqlDatabase database) : IClassFixture<Post
 
         public DeleteStockDocumentHandler Delete => new(new EfRepository<StockDocument>(context));
 
-        public PostStockDocumentHandler Post => new(new EfRepository<StockDocument>(context), new EfRepository<StockSettings>(context), Poster, _store,
-            new StockNumbers(context), new Transactions(context), _events, new Caller(user), TimeProvider.System);
+        public CompanyDirectory Companies => new(new EfRepository<CompanyCopy>(context), new NoCompanies());
+
+        public PostStockDocumentHandler Post => new(new EfRepository<StockDocument>(context), new EfRepository<StockSettings>(context),
+            new EfRepository<Warehouse>(context), Companies, Poster, _store, new StockNumbers(context), new Transactions(context), _events, new Caller(user),
+            TimeProvider.System);
 
         public ReverseStockDocumentHandler Reverse => new(new EfRepository<StockDocument>(context), new EfRepository<StockMove>(context),
-            new EfRepository<StockSettings>(context), Poster, _store, new StockNumbers(context), new Transactions(context), _events, new Caller(user),
-            TimeProvider.System);
+            new EfRepository<StockSettings>(context), new EfRepository<Warehouse>(context), Companies, Poster, _store, new StockNumbers(context),
+            new Transactions(context), _events, new Caller(user), TimeProvider.System);
+
+        public RetryLedgerHandler Retry => new(new EfRepository<StockDocument>(context), new EfRepository<StockMove>(context),
+            new EfRepository<Warehouse>(context), Companies, _events);
+
+        public EntryPostedHandler Booked => new(new EfRepository<StockDocument>(context));
+
+        public PostingRejectedHandler Refused => new(new EfRepository<StockDocument>(context));
     }
 
     private static StockLineInput Line(string item, string location, decimal quantity, decimal? cost = null, string? to = null) => new(item, location, to, quantity, cost);
@@ -329,6 +339,204 @@ public sealed class StockTests(PostgreSqlDatabase database) : IClassFixture<Post
 
         var moves = await new ListStockMovesHandler(new EfRepository<StockMove>(context)).Handle(new ListStockMovesQuery("HQ", null, "PEN", 0, 20), Ct);
         moves.Value.Items.Select(m => m.Quantity).ShouldBe([-2m, 5m]);
+    }
+
+    // ---- Finance: the posting requests and the answers ----
+
+    private static PostingRequested RequestOf(IEnumerable<(string Type, object Data)> published) =>
+        published.Where(p => p.Type == "erp-inventory.posting-requested.v1").Select(p => (PostingRequested)p.Data).Single();
+
+    private static Dictionary<string, decimal> Amounts(PostingRequested request) => request.Lines.ToDictionary(l => l.Role, l => l.Amount);
+
+    /// <summary>Posts a draft with one handler, so what it published can be read.</summary>
+    private async Task<(StockDocumentDto Document, List<(string Type, object Data)> Published)> PostedAsync(
+        string tenant, StockKind kind, string warehouse, string? to, params StockLineInput[] lines)
+    {
+        var draft = await DraftAsync(tenant, kind, warehouse, to, lines);
+        draft.IsSuccess.ShouldBeTrue(string.Join("; ", draft.Errors));
+        await using var context = database.For(tenant);
+        var stock = new Stock(context);
+        var posted = await stock.Post.Handle(new PostStockDocumentCommand("HQ", draft.Value.Id, draft.Value.Version), Ct);
+        posted.IsSuccess.ShouldBeTrue(string.Join("; ", posted.Errors));
+        return (posted.Value, stock.Published);
+    }
+
+    private static IntegrationEnvelope Envelope(string type, object data) =>
+        new(Guid.NewGuid(), type, "acme", "doc", DateTimeOffset.UnixEpoch, "test", "erp-finance",
+            System.Text.Json.JsonSerializer.SerializeToElement(data, IntegrationEnvelope.JsonOptions));
+
+    private static DocumentRef RefOf(StockDocumentDto document, string type, int attempt = 1, string module = "erp-inventory") =>
+        new(module, type, document.Id.ToString(), attempt);
+
+    private async Task<StockDocumentDto> ReadAsync(string tenant, int id)
+    {
+        await using var context = database.For(tenant);
+        return (await new GetStockDocumentHandler(new EfRepository<StockDocument>(context)).Handle(new GetStockDocumentQuery("HQ", id), Ct)).Value;
+    }
+
+    [Fact]
+    public async Task AReceiptAsksFinanceToBookStockAgainstGoodsReceived()
+    {
+        await SeedAsync("led-rcv");
+
+        var (document, published) = await PostedAsync("led-rcv", StockKind.Receipt, "W1", null, Line("PEN", "MAIN", 10, 5m));
+
+        var request = RequestOf(published);
+        request.Document.ShouldBe(new DocumentRef("erp-inventory", "stock-receipt", document.Id.ToString(), 1));
+        (request.CompanyCode, request.Currency, request.Date, request.ExchangeRate).ShouldBe(("HQ", "EGP", Day, 1m));
+        Amounts(request).ShouldBe(new Dictionary<string, decimal> { ["goods-received"] = -50m, ["stock"] = 50m }, ignoreOrder: true);
+        (await ReadAsync("led-rcv", document.Id)).LedgerStatus.ShouldBe(LedgerStatus.Pending);
+    }
+
+    [Fact]
+    public async Task AnIssueAndAnAdjustmentUseTheirOwnCounterRole()
+    {
+        await SeedAsync("led-iss");
+        await MakeAsync("led-iss", StockKind.Receipt, "W1", null, Line("PEN", "MAIN", 10, 5m));
+
+        var (issue, issued) = await PostedAsync("led-iss", StockKind.Issue, "W1", null, Line("PEN", "MAIN", 4));
+        var (adjustment, adjusted) = await PostedAsync("led-iss", StockKind.Adjustment, "W1", null, Line("PEN", "MAIN", -1));
+
+        RequestOf(issued).Document.DocumentType.ShouldBe("stock-issue");
+        Amounts(RequestOf(issued)).ShouldBe(new Dictionary<string, decimal> { ["stock"] = -20m, ["stock-issue"] = 20m }, ignoreOrder: true);
+        RequestOf(adjusted).Document.DocumentType.ShouldBe("stock-adjustment");
+        Amounts(RequestOf(adjusted)).ShouldBe(new Dictionary<string, decimal> { ["stock"] = -5m, ["stock-adjustment"] = 5m }, ignoreOrder: true);
+        (issue.Id, adjustment.Id).ShouldNotBe((0, 0));
+    }
+
+    [Fact]
+    public async Task ATransferBetweenWarehousesWithOneRoleSendsNothing()
+    {
+        await SeedAsync("led-trf");
+        await MakeAsync("led-trf", StockKind.Receipt, "W1", null, Line("PEN", "MAIN", 10, 5m));
+
+        var (document, published) = await PostedAsync("led-trf", StockKind.Transfer, "W1", "W2", Line("PEN", "MAIN", 4, to: "MAIN"));
+
+        published.ShouldNotContain(p => p.Type == "erp-inventory.posting-requested.v1");
+        (await ReadAsync("led-trf", document.Id)).LedgerStatus.ShouldBe(LedgerStatus.None);
+    }
+
+    [Fact]
+    public async Task ATransferBetweenWarehousesWithTheirOwnRolesMovesTheValueBetweenThem()
+    {
+        await SeedAsync("led-trf2");
+        await using (var context = database.For("led-trf2"))
+        {
+            var branch = await new EfRepository<Warehouse>(context).FirstOrDefaultAsync(new WarehouseByCodeSpec("HQ", "W2"), Ct);
+            branch!.Update("Branch", null, true, "Stock-Branch");
+            await context.SaveChangesAsync(Ct);
+        }
+        await MakeAsync("led-trf2", StockKind.Receipt, "W1", null, Line("PEN", "MAIN", 10, 5m));
+
+        var (document, published) = await PostedAsync("led-trf2", StockKind.Transfer, "W1", "W2", Line("PEN", "MAIN", 4, to: "MAIN"));
+
+        var request = RequestOf(published);
+        request.Document.DocumentType.ShouldBe("stock-transfer");
+        Amounts(request).ShouldBe(new Dictionary<string, decimal> { ["stock"] = -20m, ["stock-branch"] = 20m }, ignoreOrder: true);
+        (await ReadAsync("led-trf2", document.Id)).LedgerStatus.ShouldBe(LedgerStatus.Pending);
+    }
+
+    [Fact]
+    public async Task AReversalAsksForTheOppositeAmountsAsADocumentOfItsOwn()
+    {
+        await SeedAsync("led-rev");
+        var (receipt, _) = await PostedAsync("led-rev", StockKind.Receipt, "W1", null, Line("PEN", "MAIN", 10, 5m));
+
+        await using var context = database.For("led-rev");
+        var stock = new Stock(context);
+        var reversed = await stock.Reverse.Handle(new ReverseStockDocumentCommand("HQ", receipt.Id, receipt.Version, Day), Ct);
+
+        reversed.IsSuccess.ShouldBeTrue(string.Join("; ", reversed.Errors));
+        var request = RequestOf(stock.Published);
+        request.Document.ShouldBe(new DocumentRef("erp-inventory", "stock-receipt", reversed.Value.Id.ToString(), 1));
+        request.Document.DocumentId.ShouldNotBe(receipt.Id.ToString());
+        Amounts(request).ShouldBe(new Dictionary<string, decimal> { ["goods-received"] = 50m, ["stock"] = -50m }, ignoreOrder: true);
+        reversed.Value.LedgerStatus.ShouldBe(LedgerStatus.Pending);
+    }
+
+    [Fact]
+    public async Task FinancesAnswersShowOnTheDocument()
+    {
+        await SeedAsync("led-ans");
+        var (booked, _) = await PostedAsync("led-ans", StockKind.Receipt, "W1", null, Line("PEN", "MAIN", 10, 5m));
+        var (refused, _) = await PostedAsync("led-ans", StockKind.Receipt, "W1", null, Line("INK", "MAIN", 1, 2m));
+
+        await using (var context = database.For("led-ans"))
+        {
+            var stock = new Stock(context);
+            await stock.Booked.HandleAsync(Envelope("erp-finance.entry-posted.v1",
+                new EntryPosted(RefOf(booked, "stock-receipt"), "HQ", "JV-2027-000001", Day)), Ct);
+            await stock.Refused.HandleAsync(Envelope("erp-finance.posting-rejected.v1",
+                new PostingRejected(RefOf(refused, "stock-receipt"), "HQ", "period-closed", "The period is closed.")), Ct);
+            await context.SaveChangesAsync(Ct);
+        }
+
+        var one = await ReadAsync("led-ans", booked.Id);
+        (one.LedgerStatus, one.LedgerEntry).ShouldBe((LedgerStatus.Posted, "JV-2027-000001"));
+        var two = await ReadAsync("led-ans", refused.Id);
+        (two.LedgerStatus, two.LedgerCode, two.LedgerReason).ShouldBe((LedgerStatus.Rejected, "period-closed", "The period is closed."));
+        two.Status.ShouldBe(StockStatus.Posted); // the stock stands
+        (await LevelAsync("led-ans", "INK")).Quantity.ShouldBe(1m);
+    }
+
+    [Fact]
+    public async Task AnAnswerAboutAnOlderSendOrAnotherModuleChangesNothing()
+    {
+        await SeedAsync("led-old");
+        var (document, _) = await PostedAsync("led-old", StockKind.Receipt, "W1", null, Line("PEN", "MAIN", 10, 5m));
+
+        await using (var context = database.For("led-old"))
+        {
+            var stock = new Stock(context);
+            await stock.Booked.HandleAsync(Envelope("erp-finance.entry-posted.v1",
+                new EntryPosted(RefOf(document, "stock-receipt", attempt: 7), "HQ", "JV-1", Day)), Ct);
+            await stock.Booked.HandleAsync(Envelope("erp-finance.entry-posted.v1",
+                new EntryPosted(RefOf(document, "stock-receipt", module: "erp-purchasing"), "HQ", "JV-2", Day)), Ct);
+            await stock.Refused.HandleAsync(Envelope("erp-finance.posting-rejected.v1",
+                new PostingRejected(new DocumentRef("erp-inventory", "stock-receipt", "not-a-number", 1), "HQ", "x", "x")), Ct);
+            await context.SaveChangesAsync(Ct);
+        }
+
+        (await ReadAsync("led-old", document.Id)).LedgerStatus.ShouldBe(LedgerStatus.Pending);
+    }
+
+    [Fact]
+    public async Task ARefusedDocumentIsSentAgainAsTheNextAttemptAndOnlyThen()
+    {
+        await SeedAsync("led-retry");
+        var (document, _) = await PostedAsync("led-retry", StockKind.Receipt, "W1", null, Line("PEN", "MAIN", 10, 5m));
+
+        await using (var context = database.For("led-retry"))
+        {
+            var early = await new Stock(context).Retry.Handle(new RetryLedgerCommand("HQ", document.Id), Ct);
+            early.Status.ShouldBe(ResultStatus.Conflict); // still pending: nothing to send again
+        }
+        await using (var context = database.For("led-retry"))
+        {
+            await new Stock(context).Refused.HandleAsync(Envelope("erp-finance.posting-rejected.v1",
+                new PostingRejected(RefOf(document, "stock-receipt"), "HQ", "missing-rule", "No rule.")), Ct);
+            await context.SaveChangesAsync(Ct);
+        }
+
+        await using var again = database.For("led-retry");
+        var stock = new Stock(again);
+        var retried = await stock.Retry.Handle(new RetryLedgerCommand("HQ", document.Id), Ct);
+
+        retried.IsSuccess.ShouldBeTrue(string.Join("; ", retried.Errors));
+        retried.Value.LedgerStatus.ShouldBe(LedgerStatus.Pending);
+        var request = RequestOf(stock.Published);
+        request.Document.ShouldBe(new DocumentRef("erp-inventory", "stock-receipt", document.Id.ToString(), 2));
+        Amounts(request).ShouldBe(new Dictionary<string, decimal> { ["goods-received"] = -50m, ["stock"] = 50m }, ignoreOrder: true);
+        again.ChangeTracker.Clear();
+
+        // The refusal of the first send arrives late: it is about attempt 1, so it changes nothing.
+        await using (var late = database.For("led-retry"))
+        {
+            await new Stock(late).Refused.HandleAsync(Envelope("erp-finance.posting-rejected.v1",
+                new PostingRejected(RefOf(document, "stock-receipt"), "HQ", "missing-rule", "No rule.")), Ct);
+            await late.SaveChangesAsync(Ct);
+        }
+        (await ReadAsync("led-retry", document.Id)).LedgerStatus.ShouldBe(LedgerStatus.Pending);
     }
 
     private sealed class Caller(string user) : IAccessScopes
