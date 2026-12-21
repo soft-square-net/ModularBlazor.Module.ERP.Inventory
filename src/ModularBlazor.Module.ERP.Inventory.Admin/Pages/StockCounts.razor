@@ -1,0 +1,365 @@
+@page "/erp-inventory/counts"
+@inherits InventoryPageBase
+@using System.Globalization
+@using System.Net.Http.Json
+
+@* Stock counts. Starting one copies what a warehouse (or one location) holds; people count and type what they find without
+   seeing the system's quantities; closing it shows the differences; approving it posts them as one adjustment. The counted
+   lines are MudTail's document lines grid; the list of counts is a plain table: MudTail has no component for it. *@
+
+<PageHeader Title="@L["Stock counts"]" />
+
+<div class="mud-container iv-page">
+  <header class="iv-header">
+    <label class="iv-field">@L["Company"]
+      <select id="iv-company" class="mud-input-slot" value="@_company" @onchange="ChooseCompanyAsync" disabled="@Busy">
+        @foreach (var c in _companies)
+        {
+          <option value="@c.Code">@($"{c.Code} - {Name(c.NameEn, c.NameAr)}")</option>
+        }
+      </select>
+    </label>
+  </header>
+
+  @if (Error is not null)
+  {
+    <p class="mud-typography mud-typography-body2 iv-error" role="alert">@Error</p>
+  }
+
+  @if (_loaded && _companies.Count == 0)
+  {
+    <p class="mud-typography mud-typography-body2">@L["Add a company in Master data first."]</p>
+  }
+  else if (_loaded && _warehouses.Count == 0)
+  {
+    <p class="mud-typography mud-typography-body2">@L["Add a warehouse first."]</p>
+  }
+
+  @if (_loaded && _company.Length > 0 && _warehouses.Count > 0)
+  {
+    <section class="mud-paper mud-elevation-1 iv-card">
+      <h2 class="mud-typography mud-typography-h6">@L["Start a count"]</h2>
+      <div class="iv-entry-head">
+        <label class="iv-field">@L["Warehouse"]
+          <select id="iv-new-warehouse" class="mud-input-slot" value="@_newWarehouse" @onchange="e => ChooseNewWarehouse(e)">
+            @foreach (var w in _warehouses.Where(w => w.IsActive))
+            {
+              <option value="@w.Code">@($"{w.Code} - {Name(w.NameEn, w.NameAr)}")</option>
+            }
+          </select>
+        </label>
+        <label class="iv-field">@L["Location"]
+          <select id="iv-new-location" class="mud-input-slot" value="@_newLocation" @onchange="e => _newLocation = e.Value?.ToString() ?? string.Empty">
+            <option value="">@L["The whole warehouse"]</option>
+            @foreach (var l in (_warehouses.FirstOrDefault(w => w.Code == _newWarehouse)?.Locations ?? []).Where(l => l.IsActive))
+            {
+              <option value="@l.Code">@($"{l.Code} - {Name(l.NameEn, l.NameAr)}")</option>
+            }
+          </select>
+        </label>
+        <label class="iv-field iv-grow">@L["Notes"]<input id="iv-new-notes" class="mud-input-slot" dir="auto" maxlength="500" @bind="_newNotes" /></label>
+        <button type="button" id="iv-start-count" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" @onclick="StartAsync" disabled="@Busy">@L["Start the count"]</button>
+      </div>
+    </section>
+  }
+
+  @if (_open && _count is { } count)
+  {
+    <section class="mud-paper mud-elevation-2 iv-card" data-count="@count.Id">
+      <h2 class="mud-typography mud-typography-h6">
+        @L["Count"] <bdi dir="ltr">@count.Number</bdi> · <bdi dir="ltr">@count.WarehouseCode@(count.LocationCode is null ? "" : " / " + count.LocationCode)</bdi>
+        · <span class="iv-muted" id="iv-count-status">@L[count.Status.ToString()]</span>
+      </h2>
+      @if (count.Status == CountStatus.Counting)
+      {
+        <p class="mud-typography mud-typography-caption iv-muted">@L["Enter what you find on each line, 0 where there is none. The quantities the system holds show when the count is closed. Add a row for what the system does not list. For a serial number type 1 (found) or 0."]</p>
+      }
+      else if (count.AdjustmentNumber is { } number)
+      {
+        <p class="mud-typography mud-typography-body2 iv-muted">@L["Posted as {0}.", number]</p>
+      }
+
+      <MudTailLinesGrid @key="_key" @ref="_grid" Columns="Columns" Lists="_lists" Rows="_rows" Decimals="4"
+                        ReadOnly="count.Status != CountStatus.Counting" Posting="false" OnSave="SaveFromGridAsync" />
+
+      <div class="iv-row-actions">
+        @if (count.Status == CountStatus.Counting)
+        {
+          <button type="button" id="iv-save-count" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" @onclick="SaveButtonAsync" disabled="@Busy">@L["Save"]</button>
+          <button type="button" id="iv-close-count" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="CloseCountAsync" disabled="@Busy">@L["Close the count"]</button>
+        }
+        @if (count.Status == CountStatus.Review)
+        {
+          <button type="button" id="iv-approve-count" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" @onclick="ApproveAsync" disabled="@Busy">@(_confirmApprove ? L["Press again to approve"] : L["Approve and post the differences"])</button>
+          <button type="button" id="iv-reopen-count" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="ReopenAsync" disabled="@Busy">@L["Count again"]</button>
+        }
+        @if (count.Status is CountStatus.Counting or CountStatus.Review)
+        {
+          <button type="button" id="iv-cancel-count" class="mud-button-root mud-button-text mud-button-error mud-button-medium" @onclick="CancelAsync" disabled="@Busy">@(_confirmCancel ? L["Press again to cancel"] : L["Cancel the count"])</button>
+        }
+        <button type="button" id="iv-close-sheet" class="mud-button-root mud-button-text mud-button-surface mud-button-medium" @onclick="CloseSheet">@L["Close"]</button>
+      </div>
+    </section>
+  }
+
+  @if (_loaded && _company.Length > 0)
+  {
+    <section class="mud-paper mud-elevation-1 iv-card">
+      @if (_items.Count == 0)
+      {
+        <p class="mud-typography mud-typography-body1">@L["No counts yet."]</p>
+      }
+      else
+      {
+        <table class="iv-table">
+          <thead><tr><th>@L["Number"]</th><th>@L["Warehouse"]</th><th>@L["Started"]</th><th>@L["Counted"]</th><th>@L["Status"]</th></tr></thead>
+          <tbody>
+            @foreach (var c in _items)
+            {
+              <tr data-count-row="@c.Id">
+                <td><button type="button" class="mud-button-root mud-button-text mud-button-primary mud-button-small iv-open-count" @onclick="() => OpenAsync(c.Id)" disabled="@Busy"><bdi dir="ltr">@c.Number</bdi></button></td>
+                <td><bdi dir="ltr">@c.WarehouseCode@(c.LocationCode is null ? "" : " / " + c.LocationCode)</bdi></td>
+                <td><bdi dir="ltr">@c.StartedAt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</bdi></td>
+                <td><bdi dir="ltr">@c.CountedLines / @c.LineCount</bdi></td>
+                <td class="iv-muted">@L[c.Status.ToString()]@(c.AdjustmentNumber is null ? "" : " · " + c.AdjustmentNumber)</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+        @if (_total > PageSize)
+        {
+          <div class="iv-pager">
+            <button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-small" disabled="@(Busy || _skip == 0)" @onclick="() => PageAsync(-PageSize)">@L["Newer"]</button>
+            <span class="iv-muted"><bdi dir="ltr">@(_skip + 1)-@(_skip + _items.Count) / @_total</bdi></span>
+            <button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-small" disabled="@(Busy || _skip + PageSize >= _total)" @onclick="() => PageAsync(PageSize)">@L["Older"]</button>
+          </div>
+        }
+      }
+    </section>
+  }
+</div>
+
+@code {
+  private sealed record Company(string Code, string NameEn, string NameAr);
+
+  private const int PageSize = 20;
+  private const int ItemPageSize = 100;
+  private const int MaxItemPages = 10;
+
+  private List<Company> _companies = [];
+  private List<WarehouseDto> _warehouses = [];
+  private List<ItemDto> _stocked = [];
+  private string _company = "";
+  private bool _loaded;
+
+  private string _newWarehouse = "";
+  private string _newLocation = "";
+  private string _newNotes = "";
+
+  private List<StockCountSummaryDto> _items = [];
+  private int _total;
+  private int _skip;
+
+  private bool _open;
+  private StockCountDto? _count;
+  private IReadOnlyList<DocumentLine> _rows = [];
+  private IReadOnlyDictionary<string, IReadOnlyList<DocumentListItem>> _lists = new Dictionary<string, IReadOnlyList<DocumentListItem>>();
+  private MudTailLinesGrid? _grid;
+  private int _key;
+  private bool _confirmApprove;
+  private bool _confirmCancel;
+
+  private IReadOnlyList<DocumentColumn> Columns
+  {
+    get
+    {
+      var counting = _count?.Status == CountStatus.Counting;
+      var columns = new List<DocumentColumn>
+      {
+        new() { Key = "item", Title = L["Item"], Type = DocumentColumnType.Code, List = "items", ShowName = true, Required = true },
+        new() { Key = "location", Title = L["Location"], Type = DocumentColumnType.Code, List = "locations", Required = true },
+        new() { Key = "lot", Title = L["Batch or serial number"], Type = DocumentColumnType.Text },
+        new() { Key = "expiry", Title = L["Expiry date (yyyy-mm-dd)"], Type = DocumentColumnType.Text },
+      };
+      if (!counting)
+        columns.Add(new() { Key = "expected", Title = L["In the system"], Type = DocumentColumnType.Number, Decimals = 4 });
+      columns.Add(new() { Key = "counted", Title = L["Counted"], Type = DocumentColumnType.Number, Decimals = 4, Required = true });
+      if (!counting)
+        columns.Add(new() { Key = "difference", Title = L["Difference"], Type = DocumentColumnType.Number, Decimals = 4 });
+      return columns;
+    }
+  }
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (!firstRender) return;
+    await RunAsync(async () =>
+    {
+      _companies = await HttpClients.CreateClient(HttpClientNames.WebApi).GetFromJsonAsync<List<Company>>("api/erp-masterdata/companies") ?? [];
+      _company = _companies.FirstOrDefault()?.Code ?? "";
+    });
+    await LoadAsync();
+  }
+
+  private async Task LoadAsync()
+  {
+    if (_company.Length > 0)
+    {
+      await RunAsync(async () =>
+      {
+        _warehouses = [.. await Api.ListWarehousesAsync(_company)];
+        _newWarehouse = _warehouses.FirstOrDefault(w => w.IsActive)?.Code ?? "";
+        _newLocation = "";
+        _stocked = await LoadItemsAsync();
+        await ListAsync();
+      });
+    }
+    _loaded = true;
+    StateHasChanged();
+  }
+
+  private async Task<List<ItemDto>> LoadItemsAsync()
+  {
+    var all = new List<ItemDto>();
+    for (var page = 1; page <= MaxItemPages; page++)
+    {
+      var found = await Api.ListItemsAsync(null, true, page, ItemPageSize);
+      all.AddRange(found.Items);
+      if (page * ItemPageSize >= found.Total) break;
+    }
+    return all;
+  }
+
+  private async Task ListAsync()
+  {
+    var page = await Api.ListStockCountsAsync(_company, null, _skip, PageSize);
+    (_items, _total) = ([.. page.Items], page.Total);
+  }
+
+  private async Task ChooseCompanyAsync(ChangeEventArgs e)
+  {
+    _company = e.Value?.ToString() ?? "";
+    (_items, _total, _skip) = ([], 0, 0);
+    CloseSheet();
+    await LoadAsync();
+  }
+
+  private void ChooseNewWarehouse(ChangeEventArgs e) => (_newWarehouse, _newLocation) = (e.Value?.ToString() ?? "", "");
+
+  private Task PageAsync(int by)
+  {
+    _skip = Math.Max(0, _skip + by);
+    return RunAsync(ListAsync);
+  }
+
+  private Task StartAsync() => RunAsync(async () =>
+  {
+    var started = await Api.StartStockCountAsync(_company, new NewCount
+    {
+      Warehouse = _newWarehouse, Location = _newLocation.Length == 0 ? null : _newLocation, Notes = _newNotes
+    });
+    _newNotes = "";
+    Show(started);
+    await MudTail.ToastAsync(L["Count {0} started.", started.Number], "success");
+  }, then: ListAsync);
+
+  private Task OpenAsync(int id) => RunAsync(async () => Show(await Api.GetStockCountAsync(_company, id)));
+
+  private void CloseSheet() => (_open, _count) = (false, null);
+
+  private void Show(StockCountDto count)
+  {
+    (_count, _open, _confirmApprove, _confirmCancel) = (count, true, false, false);
+    _rows = [.. count.Lines.Select(Row)];
+    IReadOnlyList<DocumentListItem> places = [.. (_warehouses.FirstOrDefault(w => w.Code == count.WarehouseCode)?.Locations ?? [])
+      .Where(l => count.LocationCode is null || l.Code == count.LocationCode).Select(l => new DocumentListItem(l.Code, Name(l.NameEn, l.NameAr)))];
+    _lists = new Dictionary<string, IReadOnlyList<DocumentListItem>>
+    {
+      ["items"] = [.. _stocked.Where(i => i.IsActive).Select(i => new DocumentListItem(i.Code, Name(i.NameEn, i.NameAr)))],
+      ["locations"] = places
+    };
+    _key++;
+  }
+
+  private static DocumentLine Row(StockCountLineDto l) =>
+    new DocumentLine { Id = l.LineNumber.ToString(CultureInfo.InvariantCulture) }
+      .With("item", l.ItemCode)
+      .With("location", l.LocationCode)
+      .With("lot", l.Lot)
+      .With("expiry", l.Expiry?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
+      .With("expected", l.Expected?.ToString("0.####", CultureInfo.InvariantCulture))
+      .With("counted", l.Counted?.ToString("0.####", CultureInfo.InvariantCulture))
+      .With("difference", l.Difference?.ToString("0.####", CultureInfo.InvariantCulture));
+
+  private static List<CountInput> ToInput(IEnumerable<DocumentLine> rows) =>
+  [
+    .. rows.Select(r => new CountInput
+    {
+      Item = r.Text("item"),
+      Location = r.Text("location"),
+      Lot = r.Text("lot").Length == 0 ? null : r.Text("lot"),
+      Expiry = ExpiryOf(r.Text("expiry")),
+      Counted = r.Decimal("counted")
+    })
+  ];
+
+  private static DateOnly? ExpiryOf(string text) =>
+    text.Length == 0 ? null
+    : DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date
+    : throw new InvalidOperationException($"An expiry date is written year-month-day, like 2027-06-30 ('{text}').");
+
+  private async Task SaveRowsAsync(IReadOnlyList<DocumentLine> rows)
+  {
+    if (_count is not { } count) return;
+    Show(await Api.SaveStockCountLinesAsync(_company, count.Id, new CountLines { Version = count.Version, Rows = ToInput(rows) }));
+  }
+
+  /// <summary>Ctrl+S or the grid's own Save.</summary>
+  private async Task SaveFromGridAsync(DocumentLines lines)
+  {
+    var saved = await RunAsync(() => SaveRowsAsync(lines.Rows), then: ListAsync, toast: false);
+    if (_grid is null) return;
+    if (saved) await _grid.MarkSavedAsync();
+    else await _grid.ShowMessageAsync(Error ?? "");
+  }
+
+  private async Task<bool> SaveCurrentAsync()
+  {
+    if (_grid is null) return false;
+    var rows = await _grid.GetRowsAsync();
+    return await RunAsync(() => SaveRowsAsync(rows), then: ListAsync);
+  }
+
+  private async Task SaveButtonAsync()
+  {
+    if (await SaveCurrentAsync()) await MudTail.ToastAsync(L["Saved."], "success");
+  }
+
+  private async Task CloseCountAsync()
+  {
+    if (!await SaveCurrentAsync() || _count is not { } count) return;
+    await RunAsync(async () => Show(await Api.CloseStockCountAsync(_company, count.Id, new CountVersion { Version = count.Version })), then: ListAsync);
+  }
+
+  private async Task ApproveAsync()
+  {
+    if (_count is not { Status: CountStatus.Review } count) return;
+    if (!_confirmApprove) { _confirmApprove = true; return; }
+    await RunAsync(async () =>
+    {
+      Show(await Api.ApproveStockCountAsync(_company, count.Id, new CountVersion { Version = count.Version }));
+      await MudTail.ToastAsync(L["Approved."], "success");
+    }, then: ListAsync);
+  }
+
+  private Task ReopenAsync() => _count is { } count
+    ? RunAsync(async () => Show(await Api.ReopenStockCountAsync(_company, count.Id, new CountVersion { Version = count.Version })), then: ListAsync)
+    : Task.CompletedTask;
+
+  private async Task CancelAsync()
+  {
+    if (_count is not { } count) return;
+    if (!_confirmCancel) { _confirmCancel = true; return; }
+    await RunAsync(async () => Show(await Api.CancelStockCountAsync(_company, count.Id, new CountVersion { Version = count.Version })), then: ListAsync);
+  }
+}
