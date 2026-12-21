@@ -20,6 +20,7 @@ public static class InfrastructureServiceExtensions
         services.AddScoped<ITransactions, Transactions>();
         services.AddScoped<IStockNumbers, StockNumbers>();
         services.AddScoped<IStockStore, StockStore>();
+        services.AddScoped<ModularBlazor.Module.ERP.Inventory.UseCases.Reports.IStockValueData, StockValueData>();
         services.AddHttpContextAccessor();
         services.AddHttpClient<ICompanyLookup, MasterDataCompanyLookup>();
         services.AddHttpClient<IItemSource, MasterDataItemSource>();

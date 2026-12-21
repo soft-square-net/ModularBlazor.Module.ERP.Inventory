@@ -132,6 +132,17 @@ batch or serial number (a balance row each; a serial number's row holds 0 or 1).
 - Known gap: two documents receiving the same serial number into different warehouses at the same moment can both pass
   the check; the stock levels stay right, the serial number would then exist twice.
 
+## Stock value (G9)
+
+**Stock value** (screen `erp-inventory/stock-value`, `GET /reports/stock-value/{company}?asOf=&warehouse=&item=`): what the
+stock is worth on a date (today when left out), by warehouse, item, **location and batch or serial number**, with quantity,
+average cost and value, totals per warehouse and overall, and an Excel export (`GET /reports/stock-value/{company}/export`,
+Arabic or English). It is computed from the moves, so any past date works and nothing extra is stored.
+
+`GET /reports/stock-value/{company}/totals?asOf=` gives just two numbers, which Finance's period close asks for as the
+caller: the **stock value** and the **value received against orders** (receipts and their reversals of type `goods-received`).
+All permission `erp-inventory.stock.read`. The screen is a plain table (MudTail has no component for a report list).
+
 ## Posting to Finance
 
 Posting (or reversing) a document also publishes `erp-inventory.posting-requested.v1`, in the same save, with amounts by
@@ -172,6 +183,7 @@ role and no accounts. Finance's posting rules (per company, screen *Posting* in 
 | `POST /documents/{company}`, `PUT /documents/{company}/{id}`, `DELETE /documents/{company}/{id}?version=` | `erp-inventory.stock.write` |
 | `POST /documents/{company}/{id}/post`, `POST /documents/{company}/{id}/reverse`, `POST /documents/{company}/{id}/ledger` (send again) | `erp-inventory.stock.post` |
 | `GET /orders/{company}?supplier=`, `GET /orders/{company}/{number}` (what is left on each line) | `erp-inventory.stock.read` |
+| `GET /reports/stock-value/{company}?asOf=&warehouse=&item=`, `.../export`, `.../totals?asOf=` | `erp-inventory.stock.read` |
 | `GET /stock/{company}?warehouse=&search=&withStockOnly=&skip=&take=` | `erp-inventory.stock.read` |
 | `GET /stock/{company}/{warehouse}/{item}/locations`, `GET /stock/{company}/moves?warehouse=&item=&skip=&take=` | `erp-inventory.stock.read` |
 

@@ -152,5 +152,14 @@
   "Against purchase order": "Against purchase order",
   "No order": "No order",
   "Order line": "Order line",
-  "The lines are the order's; the cost is the order's price. A line takes at most what is left to receive.": "The lines are the order's; the cost is the order's price. A line takes at most what is left to receive."
+  "The lines are the order's; the cost is the order's price. A line takes at most what is left to receive.": "The lines are the order's; the cost is the order's price. A line takes at most what is left to receive.",
+  "Stock value": "Stock value",
+  "As of": "As of",
+  "Export to Excel": "Export to Excel",
+  "Download {0}": "Download {0}",
+  "No stock is held on that date.": "No stock is held on that date.",
+  "Batch or serial": "Batch or serial",
+  "Total of {0}": "Total of {0}",
+  "Total ({0})": "Total ({0})",
+  "Finance's period close compares this total with the inventory control accounts.": "Finance's period close compares this total with the inventory control accounts."
 }

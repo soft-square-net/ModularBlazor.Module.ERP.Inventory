@@ -1,0 +1,160 @@
+@page "/erp-inventory/stock-value"
+@inherits InventoryPageBase
+@using System.Globalization
+@using System.Net.Http.Json
+
+@* What the stock is worth at a date, by warehouse and item, down to location, batch and serial number, with an Excel export.
+   A plain table: MudTail has no component for a report list like this. *@
+
+<PageHeader Title="@L["Stock value"]" />
+
+<div class="mud-container iv-page">
+  <header class="iv-header">
+    <label class="iv-field">@L["Company"]
+      <select id="iv-company" class="mud-input-slot" value="@_company" @onchange="ChooseCompanyAsync" disabled="@Busy">
+        @foreach (var c in _companies)
+        {
+          <option value="@c.Code">@($"{c.Code} - {Name(c.NameEn, c.NameAr)}")</option>
+        }
+      </select>
+    </label>
+    @if (_company.Length > 0)
+    {
+      <label class="iv-field">@L["Warehouse"]
+        <select id="iv-warehouse" class="mud-input-slot" value="@_warehouse" @onchange="WarehouseAsync" disabled="@Busy">
+          <option value="">@L["All warehouses"]</option>
+          @foreach (var w in _warehouses)
+          {
+            <option value="@w.Code">@($"{w.Code} - {Name(w.NameEn, w.NameAr)}")</option>
+          }
+        </select>
+      </label>
+      <label class="iv-field">@L["As of"]
+        <input id="iv-asof" type="date" class="mud-input-slot" value="@_asOf" @onchange="AsOfAsync" disabled="@Busy" />
+      </label>
+      <button type="button" id="iv-export" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="ExportAsync" disabled="@(Busy || _report is null)">@L["Export to Excel"]</button>
+      @if (_file is not null)
+      {
+        <a id="iv-download" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" download="@_file.FileName"
+           href="@($"data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,{Convert.ToBase64String(_file.Content)}")">@L["Download {0}", _file.FileName]</a>
+      }
+    }
+  </header>
+
+  @if (Error is not null)
+  {
+    <p class="mud-typography mud-typography-body2 iv-error" role="alert">@Error</p>
+  }
+
+  @if (_loaded && _companies.Count == 0)
+  {
+    <p class="mud-typography mud-typography-body2">@L["Add a company in Master data first."]</p>
+  }
+
+  @if (_report is not null)
+  {
+    <section class="mud-paper mud-elevation-1 iv-card">
+      @if (_report.Lines.Count == 0)
+      {
+        <p class="mud-typography mud-typography-body1">@L["No stock is held on that date."]</p>
+      }
+      else
+      {
+        <table class="iv-table" id="iv-value-table">
+          <thead><tr><th>@L["Warehouse"]</th><th>@L["Item"]</th><th>@L["Location"]</th><th>@L["Batch or serial"]</th><th>@L["Quantity"]</th><th>@L["Average cost"]</th><th>@L["Value"]</th></tr></thead>
+          <tbody>
+            @foreach (var l in _report.Lines)
+            {
+              <tr data-item="@l.ItemCode">
+                <td><bdi dir="ltr">@l.WarehouseCode</bdi></td>
+                <td><bdi dir="ltr">@l.ItemCode</bdi> · @Name(l.ItemNameEn, l.ItemNameAr)</td>
+                <td><bdi dir="ltr">@l.LocationCode</bdi></td>
+                <td><bdi dir="ltr">@l.Lot</bdi></td>
+                <td><bdi dir="ltr">@l.Quantity.ToString("0.####", CultureInfo.InvariantCulture)</bdi></td>
+                <td><bdi dir="ltr">@l.AverageCost.ToString("0.00####", CultureInfo.InvariantCulture)</bdi></td>
+                <td><bdi dir="ltr">@l.Value.ToString("N2", CultureInfo.InvariantCulture)</bdi></td>
+              </tr>
+            }
+          </tbody>
+          <tfoot>
+            @foreach (var w in _report.Warehouses)
+            {
+              <tr data-warehouse="@w.WarehouseCode"><th colspan="6">@L["Total of {0}", w.WarehouseCode]</th><th><bdi dir="ltr">@w.Value.ToString("N2", CultureInfo.InvariantCulture)</bdi></th></tr>
+            }
+            <tr id="iv-total"><th colspan="6">@L["Total ({0})", _report.Currency]</th><th><bdi dir="ltr">@_report.TotalValue.ToString("N2", CultureInfo.InvariantCulture)</bdi></th></tr>
+          </tfoot>
+        </table>
+        <p class="mud-typography mud-typography-caption iv-muted">@L["Finance's period close compares this total with the inventory control accounts."]</p>
+      }
+    </section>
+  }
+</div>
+
+@code {
+  private sealed record Company(string Code, string NameEn, string NameAr);
+
+  private List<Company> _companies = [];
+  private List<WarehouseDto> _warehouses = [];
+  private string _company = "";
+  private string _warehouse = "";
+  private string _asOf = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+  private bool _loaded;
+  private StockValueReport? _report;
+  private ExportDto? _file;
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (!firstRender) return;
+    await RunAsync(async () =>
+    {
+      _companies = await HttpClients.CreateClient(HttpClientNames.WebApi).GetFromJsonAsync<List<Company>>("api/erp-masterdata/companies") ?? [];
+      _company = _companies.FirstOrDefault()?.Code ?? "";
+    });
+    await LoadAsync();
+  }
+
+  private DateOnly? Date => DateOnly.TryParseExact(_asOf, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;
+
+  private async Task LoadAsync()
+  {
+    if (_company.Length > 0)
+    {
+      await RunAsync(async () =>
+      {
+        _warehouses = [.. await Api.ListWarehousesAsync(_company)];
+        await ReportAsync();
+      });
+    }
+    _loaded = true;
+    StateHasChanged();
+  }
+
+  private async Task ReportAsync()
+  {
+    _file = null;
+    _report = await Api.StockValueAsync(_company, Date, _warehouse.Length == 0 ? null : _warehouse, null);
+  }
+
+  private async Task ChooseCompanyAsync(ChangeEventArgs e)
+  {
+    _company = e.Value?.ToString() ?? "";
+    (_warehouse, _report, _file) = ("", null, null);
+    await LoadAsync();
+  }
+
+  private Task WarehouseAsync(ChangeEventArgs e)
+  {
+    _warehouse = e.Value?.ToString() ?? "";
+    return RunAsync(ReportAsync);
+  }
+
+  private Task AsOfAsync(ChangeEventArgs e)
+  {
+    _asOf = e.Value?.ToString() ?? "";
+    return RunAsync(ReportAsync);
+  }
+
+  private Task ExportAsync() => RunAsync(async () =>
+    _file = await Api.ExportStockValueAsync(_company, Date, _warehouse.Length == 0 ? null : _warehouse, null,
+      CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar"));
+}

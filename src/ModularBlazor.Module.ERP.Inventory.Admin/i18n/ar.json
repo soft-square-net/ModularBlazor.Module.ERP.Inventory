@@ -152,5 +152,14 @@
   "Against purchase order": "مقابل أمر شراء",
   "No order": "بدون أمر",
   "Order line": "سطر الأمر",
-  "The lines are the order's; the cost is the order's price. A line takes at most what is left to receive.": "السطور هي سطور الأمر والتكلفة هي سعر الأمر. لا يتجاوز السطر ما بقي لاستلامه."
+  "The lines are the order's; the cost is the order's price. A line takes at most what is left to receive.": "السطور هي سطور الأمر والتكلفة هي سعر الأمر. لا يتجاوز السطر ما بقي لاستلامه.",
+  "Stock value": "قيمة المخزون",
+  "As of": "في تاريخ",
+  "Export to Excel": "تصدير إلى Excel",
+  "Download {0}": "تنزيل {0}",
+  "No stock is held on that date.": "لا يوجد مخزون في هذا التاريخ.",
+  "Batch or serial": "التشغيلة أو المسلسل",
+  "Total of {0}": "إجمالي {0}",
+  "Total ({0})": "الإجمالي ({0})",
+  "Finance's period close compares this total with the inventory control accounts.": "يقارن إقفال الفترة في المالية هذا الإجمالي بحسابات رقابة المخزون."
 }

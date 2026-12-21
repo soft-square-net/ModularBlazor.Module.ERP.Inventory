@@ -111,6 +111,14 @@ public sealed class FakeApi : HttpMessageHandler
               "adjustmentNumber": "ADJ-2027-000001",
               "lines": [ { "lineNumber": 1, "itemCode": "PEN", "locationCode": "A1", "expected": 4, "counted": 3, "difference": -1, "added": false } ] }
             """,
+        ["/api/erp-inventory/reports/stock-value/HQ"] = """
+            { "companyCode": "HQ", "asOf": "2027-03-15", "currency": "EGP", "totalValue": 38, "receivedValue": 0,
+              "lines": [
+                { "itemCode": "PEN", "itemNameEn": "Pen", "itemNameAr": "قلم", "unitCode": "PCS", "warehouseCode": "W1", "locationCode": "A1", "quantity": 6, "averageCost": 5, "value": 30 },
+                { "itemCode": "INK", "itemNameEn": "Ink", "itemNameAr": "حبر", "unitCode": "PCS", "warehouseCode": "W2", "locationCode": "MAIN", "lot": "L1", "quantity": 4, "averageCost": 2, "value": 8 } ],
+              "warehouses": [ { "warehouseCode": "W1", "value": 30 }, { "warehouseCode": "W2", "value": 8 } ] }
+            """,
+        ["/api/erp-inventory/reports/stock-value/HQ/export"] = """{ "fileName": "stock-value-HQ-20270315.xlsx", "content": "AAEC" }""",
         ["/api/erp-inventory/stock/HQ/expiry"] = """
             { "total": 2, "items": [
               { "itemCode": "MLK", "itemNameEn": "Milk", "itemNameAr": "حليب", "warehouseCode": "MAIN", "locationCode": "MAIN", "batch": "B-OLD",

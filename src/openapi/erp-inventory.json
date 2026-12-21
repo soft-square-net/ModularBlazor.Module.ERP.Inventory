@@ -1304,6 +1304,157 @@
         }
       }
     },
+    "/api/erp-inventory/reports/stock-value/{company}": {
+      "get": {
+        "tags": [
+          "Inventory"
+        ],
+        "operationId": "Inventory_StockValue",
+        "parameters": [
+          {
+            "name": "company",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "asOf",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "warehouse",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "item",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockValueReport"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/erp-inventory/reports/stock-value/{company}/totals": {
+      "get": {
+        "tags": [
+          "Inventory"
+        ],
+        "operationId": "Inventory_StockValueTotals",
+        "parameters": [
+          {
+            "name": "company",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "asOf",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockValueTotals"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/erp-inventory/reports/stock-value/{company}/export": {
+      "get": {
+        "tags": [
+          "Inventory"
+        ],
+        "operationId": "Inventory_ExportStockValue",
+        "parameters": [
+          {
+            "name": "company",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "asOf",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "warehouse",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "item",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "arabic",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/erp-inventory/orders/{company}": {
       "get": {
         "tags": [
@@ -1606,6 +1757,22 @@
           "total": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "ExportDto": {
+        "required": [
+          "fileName",
+          "content"
+        ],
+        "type": "object",
+        "properties": {
+          "fileName": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string",
+            "format": "byte"
           }
         }
       },
@@ -2873,6 +3040,141 @@
         ],
         "type": "string"
       },
+      "StockValueLine": {
+        "required": [
+          "itemCode",
+          "itemNameEn",
+          "itemNameAr",
+          "unitCode",
+          "warehouseCode",
+          "locationCode",
+          "lot",
+          "expiry",
+          "quantity",
+          "averageCost",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "itemCode": {
+            "type": "string"
+          },
+          "itemNameEn": {
+            "type": "string"
+          },
+          "itemNameAr": {
+            "type": "string"
+          },
+          "unitCode": {
+            "type": "string"
+          },
+          "warehouseCode": {
+            "type": "string"
+          },
+          "locationCode": {
+            "type": "string"
+          },
+          "lot": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expiry": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "quantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "averageCost": {
+            "type": "number",
+            "format": "double"
+          },
+          "value": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "StockValueReport": {
+        "required": [
+          "companyCode",
+          "asOf",
+          "currency",
+          "lines",
+          "warehouses",
+          "totalValue",
+          "receivedValue"
+        ],
+        "type": "object",
+        "properties": {
+          "companyCode": {
+            "type": "string"
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockValueLine"
+            }
+          },
+          "warehouses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WarehouseValue"
+            }
+          },
+          "totalValue": {
+            "type": "number",
+            "format": "double"
+          },
+          "receivedValue": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "StockValueTotals": {
+        "required": [
+          "companyCode",
+          "asOf",
+          "currency",
+          "stockValue",
+          "receivedValue"
+        ],
+        "type": "object",
+        "properties": {
+          "companyCode": {
+            "type": "string"
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "stockValue": {
+            "type": "number",
+            "format": "double"
+          },
+          "receivedValue": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "SyncItemsResult": {
         "required": [
           "added",
@@ -2978,6 +3280,22 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "WarehouseValue": {
+        "required": [
+          "warehouseCode",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "warehouseCode": {
+            "type": "string"
+          },
+          "value": {
+            "type": "number",
+            "format": "double"
           }
         }
       }
