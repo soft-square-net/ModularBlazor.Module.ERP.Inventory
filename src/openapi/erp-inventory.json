@@ -1304,6 +1304,84 @@
         }
       }
     },
+    "/api/erp-inventory/orders/{company}": {
+      "get": {
+        "tags": [
+          "Inventory"
+        ],
+        "operationId": "Inventory_ListReceivableOrders",
+        "parameters": [
+          {
+            "name": "company",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "supplier",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OrderSummary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/erp-inventory/orders/{company}/{number}": {
+      "get": {
+        "tags": [
+          "Inventory"
+        ],
+        "operationId": "Inventory_GetOrder",
+        "parameters": [
+          {
+            "name": "company",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/erp-inventory/items": {
       "get": {
         "tags": [
@@ -1745,6 +1823,110 @@
           }
         }
       },
+      "OrderLineView": {
+        "required": [
+          "lineNumber",
+          "itemCode",
+          "quantity",
+          "unitPrice",
+          "receivedQuantity",
+          "remaining"
+        ],
+        "type": "object",
+        "properties": {
+          "lineNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "itemCode": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "unitPrice": {
+            "type": "number",
+            "format": "double"
+          },
+          "receivedQuantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "remaining": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "OrderSummary": {
+        "required": [
+          "number",
+          "revision",
+          "status",
+          "supplierCode",
+          "currency"
+        ],
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "supplierCode": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          }
+        }
+      },
+      "OrderView": {
+        "required": [
+          "number",
+          "revision",
+          "status",
+          "supplierCode",
+          "currency",
+          "tolerancePercent",
+          "lines"
+        ],
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "supplierCode": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "tolerancePercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderLineView"
+            }
+          }
+        }
+      },
       "ReverseRequest": {
         "required": [
           "version",
@@ -2144,6 +2326,12 @@
               "null",
               "string"
             ]
+          },
+          "orderNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -2241,6 +2429,12 @@
             "items": {
               "$ref": "#/components/schemas/StockLineInput"
             }
+          },
+          "order": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -2469,6 +2663,13 @@
               "null",
               "string"
             ]
+          },
+          "orderLine": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -2532,6 +2733,13 @@
               "null",
               "string"
             ]
+          },
+          "orderLine": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
           }
         }
       },

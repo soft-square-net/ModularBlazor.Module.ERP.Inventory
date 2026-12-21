@@ -9,13 +9,18 @@ public static class InventoryEvents
     public const string WarehouseChanged = "erp-inventory.warehouse-changed.v1";
     public const string SettingsChanged = "erp-inventory.settings-changed.v1";
     public const string StockPosted = "erp-inventory.stock-posted.v1";
+    public const string OrderReceipt = "erp-inventory.order-receipt.v1";
 
     /// <summary>MasterData's companies and items, to keep this module's copies.</summary>
     public const string CompanyChanged = "erp-masterdata.company-changed.v1";
     public const string ItemChanged = "erp-masterdata.item-changed.v1";
 
+    /// <summary>Purchasing's orders and its over-receipt tolerance, to receive goods against them.</summary>
+    public const string PurchasingOrderChanged = "erp-purchasing.order-changed.v1";
+    public const string PurchasingSettingsChanged = "erp-purchasing.settings-changed.v1";
+
     /// <summary>The patterns this module handles (the manifest's <c>Subscriptions</c>).</summary>
-    public static IReadOnlyList<string> Subscriptions { get; } = [CompanyChanged, ItemChanged, EntryPosted, PostingRejected];
+    public static IReadOnlyList<string> Subscriptions { get; } = [CompanyChanged, ItemChanged, PurchasingOrderChanged, PurchasingSettingsChanged, EntryPosted, PostingRejected];
 
     /// <summary>Finance's answers to this module's posting requests; the module's id is on the document of each.</summary>
     public const string EntryPosted = "erp-finance.entry-posted.v1";
@@ -42,3 +47,21 @@ public sealed record StockMoved(int LineNumber, string ItemCode, string Warehous
 public sealed record StockPosted(
     string CompanyCode, string Kind, string Number, DateOnly Date, string WarehouseCode, string? ToWarehouseCode, string? Reverses,
     IReadOnlyList<StockMoved> Moves);
+
+/// <summary>This module's copy of <c>erp-purchasing.order-changed.v1</c> (Purchasing's lines, with what was received).</summary>
+public sealed record PurchasingOrderLine(int LineNumber, string ItemCode, string? Description, decimal Quantity, decimal UnitPrice, decimal ReceivedQuantity);
+
+public sealed record PurchasingOrderChanged(
+    string CompanyCode, string Number, int Revision, string Status, string SupplierCode, string Currency, DateOnly OrderDate, DateOnly? ExpectedDate,
+    decimal Total, IReadOnlyList<PurchasingOrderLine> Lines, int Version);
+
+/// <summary>This module's copy of <c>erp-purchasing.settings-changed.v1</c>.</summary>
+public sealed record PurchasingSettingsChanged(string CompanyCode, decimal OverReceiptPercent, decimal? DefaultApprovalLimit, int Version);
+
+public sealed record OrderReceiptLine(int OrderLine, string ItemCode, decimal Quantity, decimal UnitPrice);
+
+/// <summary>
+/// <c>erp-inventory.order-receipt.v1</c>: goods were received against a Purchasing order, or (negative quantities, with
+/// <paramref name="Reverses"/>) a receipt was reversed.
+/// </summary>
+public sealed record OrderReceiptPosted(string CompanyCode, string OrderNumber, string DocumentNumber, string? Reverses, IReadOnlyList<OrderReceiptLine> Lines);

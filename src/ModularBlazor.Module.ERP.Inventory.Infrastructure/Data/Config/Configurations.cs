@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using ModularBlazor.Module.ERP.Inventory.Core;
 using ModularBlazor.Module.ERP.Inventory.Core.CompanyAggregate;
 using ModularBlazor.Module.ERP.Inventory.Core.ItemAggregate;
+using ModularBlazor.Module.ERP.Inventory.Core.OrderAggregate;
 using ModularBlazor.Module.ERP.Inventory.Core.SettingsAggregate;
 using ModularBlazor.Module.ERP.Inventory.Core.StockAggregate;
 using ModularBlazor.Module.ERP.Inventory.Core.WarehouseAggregate;
@@ -87,6 +88,7 @@ public sealed class StockDocumentConfiguration : IEntityTypeConfiguration<StockD
         document.Property(d => d.WarehouseCode).HasMaxLength(Rules.CodeMaxLength);
         document.Property(d => d.ToWarehouseCode).HasMaxLength(Rules.CodeMaxLength);
         document.Property(d => d.Reference).HasMaxLength(StockDocument.ReferenceMaxLength);
+        document.Property(d => d.OrderNumber).HasMaxLength(OrderCopy.NumberMaxLength);
         document.Property(d => d.Notes).HasMaxLength(StockDocument.TextMaxLength);
         document.Property(d => d.ReversesNumber).HasMaxLength(StockDocument.NumberMaxLength);
         document.Property(d => d.ReversedByNumber).HasMaxLength(StockDocument.NumberMaxLength);
@@ -100,6 +102,7 @@ public sealed class StockDocumentConfiguration : IEntityTypeConfiguration<StockD
         document.HasIndex(d => new { d.TenantId, d.CompanyCode, d.Date });
         document.HasIndex(d => new { d.TenantId, d.CompanyCode, d.Number });
         document.HasIndex(d => new { d.TenantId, d.CompanyCode, d.ReversesId });
+        document.HasIndex(d => new { d.TenantId, d.CompanyCode, d.OrderNumber });
         document.OwnsMany(d => d.Lines, line =>
         {
             line.ToTable("stock_lines");
@@ -115,6 +118,42 @@ public sealed class StockDocumentConfiguration : IEntityTypeConfiguration<StockD
             line.Property(l => l.PostedValue).HasPrecision(19, 4);
         });
         document.Navigation(d => d.Lines).UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+}
+
+public sealed class OrderCopyConfiguration : IEntityTypeConfiguration<OrderCopy>
+{
+    public void Configure(EntityTypeBuilder<OrderCopy> order)
+    {
+        order.ToTable("purchase_orders");
+        order.Property(o => o.CompanyCode).HasMaxLength(Rules.CompanyCodeMaxLength);
+        order.Property(o => o.Number).HasMaxLength(OrderCopy.NumberMaxLength);
+        order.Property(o => o.Status).HasMaxLength(20);
+        order.Property(o => o.SupplierCode).HasMaxLength(30);
+        order.Property(o => o.Currency).HasMaxLength(3);
+        order.HasIndex(o => new { o.TenantId, o.CompanyCode, o.Number }).IsUnique();
+        order.OwnsMany(o => o.Lines, line =>
+        {
+            line.ToTable("purchase_order_lines");
+            line.WithOwner().HasForeignKey("OrderCopyId");
+            line.HasKey(l => l.Id);
+            line.Property(l => l.ItemCode).HasMaxLength(ItemCopy.CodeMaxLength);
+            line.Property(l => l.Quantity).HasPrecision(19, 4);
+            line.Property(l => l.UnitPrice).HasPrecision(19, 6);
+            line.Property(l => l.ReceivedQuantity).HasPrecision(19, 4);
+        });
+        order.Navigation(o => o.Lines).UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+}
+
+public sealed class OrderToleranceConfiguration : IEntityTypeConfiguration<OrderTolerance>
+{
+    public void Configure(EntityTypeBuilder<OrderTolerance> tolerance)
+    {
+        tolerance.ToTable("purchase_tolerances");
+        tolerance.Property(t => t.CompanyCode).HasMaxLength(Rules.CompanyCodeMaxLength);
+        tolerance.Property(t => t.Percent).HasPrecision(5, 2);
+        tolerance.HasIndex(t => new { t.TenantId, t.CompanyCode }).IsUnique();
     }
 }
 

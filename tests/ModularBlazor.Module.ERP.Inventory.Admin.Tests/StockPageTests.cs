@@ -32,6 +32,33 @@ public sealed class StockDocumentPageTests : InventoryTestContext
     }
 
     [Fact]
+    public void AReceiptCanBeAgainstAnOrderAndTakesItsLinesWithWhatIsLeft()
+    {
+        var page = Render<StockDocuments>();
+        page.WaitForAssertion(() => page.Find("#iv-new-receipt"));
+        page.Find("#iv-new-receipt").Click();
+        page.WaitForAssertion(() => page.Find("#iv-order"));
+        page.Find("#iv-order").InnerHtml.ShouldContain("PO-2027-000001");
+
+        page.Find("#iv-order").Change("PO-2027-000001");
+
+        page.WaitForAssertion(() => page.Find("#iv-order-note"));
+        Api.Calls.ShouldContain(("GET", "/api/erp-inventory/orders/HQ/PO-2027-000001"));
+    }
+
+    [Fact]
+    public void OnlyAReceiptOffersOrders()
+    {
+        var page = Render<StockDocuments>();
+        page.WaitForAssertion(() => page.Find("#iv-new-issue"));
+
+        page.Find("#iv-new-issue").Click();
+
+        page.Find("#iv-warehouse");
+        page.FindAll("#iv-order").ShouldBeEmpty();
+    }
+
+    [Fact]
     public void ATransferNamesTheWarehouseItGoesTo()
     {
         var page = Render<StockDocuments>();

@@ -132,6 +132,95 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Orac
                     b.ToTable("erp_inventory_items", (string)null);
                 });
 
+            modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.OrderAggregate.OrderCopy", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("NUMBER(10)");
+
+                    OraclePropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("CompanyCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("NVARCHAR2(20)");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("NVARCHAR2(3)");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("NVARCHAR2(40)");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("NUMBER(10)");
+
+                    b.Property<int>("SourceVersion")
+                        .HasColumnType("NUMBER(10)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("NVARCHAR2(20)");
+
+                    b.Property<string>("SupplierCode")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("NVARCHAR2(30)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("NVARCHAR2(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "CompanyCode", "Number")
+                        .IsUnique();
+
+                    b.ToTable("erp_inventory_purchase_orders", (string)null);
+                });
+
+            modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.OrderAggregate.OrderTolerance", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("NUMBER(10)");
+
+                    OraclePropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("CompanyCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("NVARCHAR2(20)");
+
+                    b.Property<decimal>("Percent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("DECIMAL(5,2)");
+
+                    b.Property<int>("SourceVersion")
+                        .HasColumnType("NUMBER(10)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("NVARCHAR2(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "CompanyCode")
+                        .IsUnique();
+
+                    b.ToTable("erp_inventory_purchase_tolerances", (string)null);
+                });
+
             modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.SettingsAggregate.StockSettings", b =>
                 {
                     b.Property<int>("Id")
@@ -400,6 +489,10 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Orac
                         .HasMaxLength(40)
                         .HasColumnType("NVARCHAR2(40)");
 
+                    b.Property<string>("OrderNumber")
+                        .HasMaxLength(40)
+                        .HasColumnType("NVARCHAR2(40)");
+
                     b.Property<DateTimeOffset?>("PostedAt")
                         .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
 
@@ -452,6 +545,8 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Orac
                     b.HasIndex("TenantId", "CompanyCode", "Date");
 
                     b.HasIndex("TenantId", "CompanyCode", "Number");
+
+                    b.HasIndex("TenantId", "CompanyCode", "OrderNumber");
 
                     b.HasIndex("TenantId", "CompanyCode", "ReversesId");
 
@@ -722,6 +817,52 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Orac
                     b.ToTable("erp_inventory_integration_outbox", (string)null);
                 });
 
+            modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.OrderAggregate.OrderCopy", b =>
+                {
+                    b.OwnsMany("ModularBlazor.Module.ERP.Inventory.Core.OrderAggregate.OrderLineCopy", "Lines", b1 =>
+                        {
+                            b1.Property<int>("Id")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("NUMBER(10)");
+
+                            OraclePropertyBuilderExtensions.UseIdentityColumn(b1.Property<int>("Id"));
+
+                            b1.Property<string>("ItemCode")
+                                .IsRequired()
+                                .HasMaxLength(30)
+                                .HasColumnType("NVARCHAR2(30)");
+
+                            b1.Property<int>("LineNumber")
+                                .HasColumnType("NUMBER(10)");
+
+                            b1.Property<int>("OrderCopyId")
+                                .HasColumnType("NUMBER(10)");
+
+                            b1.Property<decimal>("Quantity")
+                                .HasPrecision(19, 4)
+                                .HasColumnType("DECIMAL(19,4)");
+
+                            b1.Property<decimal>("ReceivedQuantity")
+                                .HasPrecision(19, 4)
+                                .HasColumnType("DECIMAL(19,4)");
+
+                            b1.Property<decimal>("UnitPrice")
+                                .HasPrecision(19, 6)
+                                .HasColumnType("DECIMAL(19,6)");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("OrderCopyId");
+
+                            b1.ToTable("purchase_order_lines", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("OrderCopyId");
+                        });
+
+                    b.Navigation("Lines");
+                });
+
             modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.StockAggregate.StockCount", b =>
                 {
                     b.OwnsMany("ModularBlazor.Module.ERP.Inventory.Core.StockAggregate.StockCountLine", "Lines", b1 =>
@@ -809,6 +950,9 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Orac
                                 .IsRequired()
                                 .HasMaxLength(20)
                                 .HasColumnType("NVARCHAR2(20)");
+
+                            b1.Property<int?>("OrderLine")
+                                .HasColumnType("NUMBER(10)");
 
                             b1.Property<decimal?>("PostedValue")
                                 .HasPrecision(19, 4)

@@ -4,6 +4,7 @@ using soft.square.net.WebApi.Contracts.Tenancy;
 using soft.square.net.WebApi.Data;
 using ModularBlazor.Module.ERP.Inventory.Core.CompanyAggregate;
 using ModularBlazor.Module.ERP.Inventory.Core.ItemAggregate;
+using ModularBlazor.Module.ERP.Inventory.Core.OrderAggregate;
 using ModularBlazor.Module.ERP.Inventory.Core.SettingsAggregate;
 using ModularBlazor.Module.ERP.Inventory.Core.StockAggregate;
 using ModularBlazor.Module.ERP.Inventory.Core.WarehouseAggregate;
@@ -33,6 +34,8 @@ public sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> opti
     public DbSet<StockMove> StockMoves => Set<StockMove>();
     public DbSet<StockCounter> StockCounters => Set<StockCounter>();
     public DbSet<StockCount> StockCounts => Set<StockCount>();
+    public DbSet<OrderCopy> PurchaseOrders => Set<OrderCopy>();
+    public DbSet<OrderTolerance> PurchaseTolerances => Set<OrderTolerance>();
 
     protected override void ConfigureModel(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());

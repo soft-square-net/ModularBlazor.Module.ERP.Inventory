@@ -1,7 +1,9 @@
 using System.Globalization;
 using ModularBlazor.Module.ERP.Inventory.Core;
 using ModularBlazor.Module.ERP.Inventory.Core.ItemAggregate;
+using ModularBlazor.Module.ERP.Inventory.Core.OrderAggregate;
 using ModularBlazor.Module.ERP.Inventory.Core.StockAggregate;
+using ModularBlazor.Module.ERP.Inventory.UseCases.Orders;
 using ModularBlazor.Module.ERP.Inventory.Core.WarehouseAggregate;
 
 namespace ModularBlazor.Module.ERP.Inventory.UseCases.Stock;
@@ -19,7 +21,9 @@ public sealed record Refusal(string Message)
 /// stock in names them, stock out names them or takes the batches that expire first (expired ones never, unless named
 /// in an adjustment) or the oldest serial numbers.</para>
 /// </summary>
-public sealed class StockPoster(IReadRepository<ItemCopy> items, IReadRepository<Warehouse> warehouses, IReadRepository<StockBalance> balances, IStockStore store)
+public sealed class StockPoster(
+    IReadRepository<ItemCopy> items, IReadRepository<Warehouse> warehouses, IReadRepository<StockBalance> balances, IStockStore store,
+    IReadRepository<OrderCopy> orders, IReadRepository<OrderTolerance> tolerances)
 {
     /// <summary>One batch or serial number a line moves, with its quantity and value (positive).</summary>
     private sealed record Pick(string Lot, DateOnly? Expiry, decimal Quantity, decimal Value);
@@ -39,6 +43,13 @@ public sealed class StockPoster(IReadRepository<ItemCopy> items, IReadRepository
     /// <summary>The warehouse, locations, items, batches and serial numbers a new document names must exist and take what the document does.</summary>
     public async Task<Refusal?> CheckAsync(StockDocument document, CancellationToken ct)
     {
+        if (document.OrderNumber is { } orderNumber)
+        {
+            if (await orders.FirstOrDefaultAsync(new OrderCopyByNumberSpec(document.CompanyCode, orderNumber), ct) is not { } order)
+                return new($"There is no order {orderNumber} in company {document.CompanyCode}. Orders arrive when Purchasing approves them.");
+            if (OrderReceipts.Check(document, order, await OrderReceipts.ToleranceAsync(tolerances, document.CompanyCode, ct)) is { } why) return new(why);
+        }
+
         var codes = new HashSet<string> { document.WarehouseCode };
         if (document.ToWarehouseCode is not null) codes.Add(document.ToWarehouseCode);
         var found = new Dictionary<string, Warehouse>();

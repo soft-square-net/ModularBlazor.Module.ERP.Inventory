@@ -148,5 +148,9 @@
   "In the system": "In the system",
   "Difference": "Difference",
   "Count {0} started.": "Count {0} started.",
-  "Approved.": "Approved."
+  "Approved.": "Approved.",
+  "Against purchase order": "Against purchase order",
+  "No order": "No order",
+  "Order line": "Order line",
+  "The lines are the order's; the cost is the order's price. A line takes at most what is left to receive.": "The lines are the order's; the cost is the order's price. A line takes at most what is left to receive."
 }

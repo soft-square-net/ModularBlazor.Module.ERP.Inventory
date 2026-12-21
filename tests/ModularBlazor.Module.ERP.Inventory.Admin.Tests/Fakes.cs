@@ -61,6 +61,13 @@ public sealed class FakeApi : HttpMessageHandler
               { "code": "PEN", "nameEn": "Pen", "nameAr": "قلم", "unitCode": "PCS", "isStockable": true, "tracking": "None", "isActive": true },
               { "code": "SN1", "nameEn": "Laptop", "nameAr": "حاسوب", "unitCode": "PCS", "isStockable": true, "tracking": "Serial", "isActive": true } ] }
             """,
+        ["/api/erp-inventory/orders/HQ"] = """
+            [ { "number": "PO-2027-000001", "revision": 0, "status": "Approved", "supplierCode": "SUP", "currency": "EGP" } ]
+            """,
+        ["/api/erp-inventory/orders/HQ/PO-2027-000001"] = """
+            { "number": "PO-2027-000001", "revision": 0, "status": "Approved", "supplierCode": "SUP", "currency": "EGP", "tolerancePercent": 0,
+              "lines": [ { "lineNumber": 1, "itemCode": "PEN", "quantity": 10, "unitPrice": 5, "receivedQuantity": 4, "remaining": 6 } ] }
+            """,
         ["/api/erp-inventory/items/sync"] = """{ "added": 2, "updated": 1 }""",
         ["/api/erp-inventory/documents/HQ"] = """
             { "total": 2, "items": [

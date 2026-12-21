@@ -23,10 +23,10 @@
     @if (_company.Length > 0)
     {
       <div class="iv-actions">
-        <button type="button" id="iv-new-receipt" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" @onclick="() => StartNew(StockKind.Receipt)" disabled="@Busy">@L["New receipt"]</button>
-        <button type="button" id="iv-new-issue" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="() => StartNew(StockKind.Issue)" disabled="@Busy">@L["New issue"]</button>
-        <button type="button" id="iv-new-adjustment" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="() => StartNew(StockKind.Adjustment)" disabled="@Busy">@L["New adjustment"]</button>
-        <button type="button" id="iv-new-transfer" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="() => StartNew(StockKind.Transfer)" disabled="@Busy">@L["New transfer"]</button>
+        <button type="button" id="iv-new-receipt" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" @onclick="() => StartNewAsync(StockKind.Receipt)" disabled="@Busy">@L["New receipt"]</button>
+        <button type="button" id="iv-new-issue" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="() => StartNewAsync(StockKind.Issue)" disabled="@Busy">@L["New issue"]</button>
+        <button type="button" id="iv-new-adjustment" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="() => StartNewAsync(StockKind.Adjustment)" disabled="@Busy">@L["New adjustment"]</button>
+        <button type="button" id="iv-new-transfer" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="() => StartNewAsync(StockKind.Transfer)" disabled="@Busy">@L["New transfer"]</button>
       </div>
     }
   </header>
@@ -111,6 +111,28 @@
         <label class="iv-field">@L["Reference"]<input id="iv-reference" class="mud-input-slot" dir="auto" maxlength="100" @bind="_reference" disabled="@(!Editable)" /></label>
         <label class="iv-field iv-grow">@L["Notes"]<input id="iv-notes" class="mud-input-slot" dir="auto" maxlength="500" @bind="_notes" disabled="@(!Editable)" /></label>
       </div>
+      @if (_kind == StockKind.Receipt && (_doc is null || _doc.OrderNumber is not null))
+      {
+        <div class="iv-entry-head">
+          <label class="iv-field">@L["Against purchase order"]
+            <select id="iv-order" class="mud-input-slot" value="@_order" @onchange="ChooseOrderAsync" disabled="@(_doc is not null || Busy)">
+              <option value="">@L["No order"]</option>
+              @foreach (var o in _orders)
+              {
+                <option value="@o.Number">@($"{o.Number} - {o.SupplierCode}")</option>
+              }
+              @if (_doc?.OrderNumber is { } named && _orders.All(o => o.Number != named))
+              {
+                <option value="@named">@named</option>
+              }
+            </select>
+          </label>
+        </div>
+        @if (_order.Length > 0)
+        {
+          <p id="iv-order-note" class="mud-typography mud-typography-caption iv-muted">@L["The lines are the order's; the cost is the order's price. A line takes at most what is left to receive."]</p>
+        }
+      }
       @if (_kind == StockKind.Issue || (_kind == StockKind.Transfer))
       {
         <p class="mud-typography mud-typography-caption iv-muted">@L["Stock goes out at the average cost of the warehouse."]</p>
@@ -247,6 +269,8 @@
   private int _key;
   private bool _confirmDelete;
   private bool _confirmReverse;
+  private string _order = "";
+  private List<OrderSummary> _orders = [];
 
   private bool Editable => _doc is null || _doc.Status == StockStatus.Draft;
 
@@ -267,6 +291,8 @@
         new() { Key = "item", Title = L["Item"], Type = DocumentColumnType.Code, List = "items", ShowName = true, Required = true },
         new() { Key = "location", Title = _kind == StockKind.Transfer ? L["From location"] : L["Location"], Type = DocumentColumnType.Code, List = "locations", Required = true },
       };
+      if (_order.Length > 0)
+        columns.Add(new() { Key = "orderLine", Title = L["Order line"], Type = DocumentColumnType.Number, Decimals = 0, Required = true });
       if (_kind == StockKind.Transfer)
         columns.Add(new() { Key = "toLocation", Title = L["To location"], Type = DocumentColumnType.Code, List = "toLocations", Required = true });
       columns.Add(new() { Key = "quantity", Title = L["Quantity"], Type = DocumentColumnType.Number, Decimals = 4, Required = true });
@@ -369,7 +395,30 @@
     return RunAsync(ListAsync);
   }
 
-  private void StartNew(StockKind kind) => Show(null, kind);
+  private Task StartNewAsync(StockKind kind) => RunAsync(async () =>
+  {
+    _order = "";
+    _orders = kind == StockKind.Receipt ? [.. await Api.ListReceivableOrdersAsync(_company, null)] : [];
+    Show(null, kind);
+  });
+
+  /// <summary>Fills the lines from the order: what is left to receive on each, at the order's price.</summary>
+  private Task ChooseOrderAsync(ChangeEventArgs e) => RunAsync(async () =>
+  {
+    _order = e.Value?.ToString() ?? "";
+    if (_order.Length == 0) { _rows = []; _key++; return; }
+    var order = await Api.GetOrderAsync(_company, _order);
+    var place = (_warehouses.FirstOrDefault(w => w.Code == _warehouse)?.Locations ?? []).FirstOrDefault(l => l.IsActive)?.Code ?? "";
+    _rows =
+    [
+      .. order.Lines.Where(l => l.Quantity - l.ReceivedQuantity > 0).Select(l =>
+        new DocumentLine { Id = l.LineNumber.ToString(CultureInfo.InvariantCulture) }
+          .With("item", l.ItemCode).With("location", place).With("orderLine", l.LineNumber.ToString(CultureInfo.InvariantCulture))
+          .With("quantity", (l.Quantity - l.ReceivedQuantity).ToString("0.####", CultureInfo.InvariantCulture))
+          .With("cost", l.UnitPrice.ToString("0.######", CultureInfo.InvariantCulture)))
+    ];
+    _key++;
+  });
 
   private Task OpenAsync(int id) => RunAsync(async () => Show(await Api.GetStockDocumentAsync(_company, id), null));
 
@@ -382,6 +431,7 @@
     _warehouse = doc?.WarehouseCode ?? first;
     _toWarehouse = doc?.ToWarehouseCode ?? _warehouse;
     _date = doc?.Date ?? DateOnly.FromDateTime(DateTime.Today);
+    _order = doc?.OrderNumber ?? (doc is null ? _order : "");
     _reference = doc?.Reference ?? "";
     _notes = doc?.Notes ?? "";
     _rows = doc is null ? [] : [.. doc.Lines.Select(Row)];
@@ -394,6 +444,7 @@
       .With("item", l.ItemCode)
       .With("location", l.LocationCode)
       .With("toLocation", l.ToLocationCode)
+      .With("orderLine", l.OrderLine?.ToString(CultureInfo.InvariantCulture))
       .With("quantity", l.Quantity.ToString("0.####", CultureInfo.InvariantCulture))
       .With("cost", l.UnitCost?.ToString("0.######", CultureInfo.InvariantCulture))
       .With("batch", l.Batch)
@@ -408,6 +459,7 @@
       Location = r.Text("location"),
       ToLocation = r.Text("toLocation").Length == 0 ? null : r.Text("toLocation"),
       Quantity = r.Decimal("quantity"),
+      OrderLine = r.Text("orderLine").Length == 0 ? null : int.TryParse(r.Text("orderLine"), NumberStyles.None, CultureInfo.InvariantCulture, out var orderLine) ? orderLine : null,
       UnitCost = r.Decimal("cost"),
       Batch = r.Text("batch").Length == 0 ? null : r.Text("batch"),
       Expiry = ExpiryOf(r.Text("expiry")),
@@ -442,7 +494,8 @@
     _doc = _doc is null
       ? await Api.CreateStockDocumentAsync(_company, new StockDocumentInput
       {
-        Kind = _kind, Warehouse = _warehouse, ToWarehouse = to, Date = _date, Reference = _reference, Notes = _notes, Lines = lines
+        Kind = _kind, Warehouse = _warehouse, ToWarehouse = to, Date = _date, Reference = _reference, Notes = _notes, Lines = lines,
+        Order = _order.Length == 0 ? null : _order
       })
       : await Api.UpdateStockDocumentAsync(_company, _doc.Id, new StockDocumentEdit
       {

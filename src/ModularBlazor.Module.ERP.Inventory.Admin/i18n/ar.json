@@ -148,5 +148,9 @@
   "In the system": "في النظام",
   "Difference": "الفرق",
   "Count {0} started.": "بدأ الجرد {0}.",
-  "Approved.": "تم الاعتماد."
+  "Approved.": "تم الاعتماد.",
+  "Against purchase order": "مقابل أمر شراء",
+  "No order": "بدون أمر",
+  "Order line": "سطر الأمر",
+  "The lines are the order's; the cost is the order's price. A line takes at most what is left to receive.": "السطور هي سطور الأمر والتكلفة هي سعر الأمر. لا يتجاوز السطر ما بقي لاستلامه."
 }

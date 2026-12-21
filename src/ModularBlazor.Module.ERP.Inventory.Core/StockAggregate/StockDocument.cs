@@ -1,3 +1,5 @@
+using ModularBlazor.Module.ERP.Inventory.Core.OrderAggregate;
+
 namespace ModularBlazor.Module.ERP.Inventory.Core.StockAggregate;
 
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<StockKind>))]
@@ -46,9 +48,10 @@ public enum LedgerStatus
 /// <param name="UnitCost">A receipt's cost of one unit (needed). An adjustment that adds may give one; left out, it is added at the average cost.</param>
 /// <param name="Batch">A batch-tracked item: the batch coming in (needed), or the batch to take; left out, an issue takes the batch that expires first.</param>
 /// <param name="Expiry">The expiry date of a batch coming in; left out, it does not expire.</param>
+/// <param name="OrderLine">On a receipt against an order: the order's line number the goods are for (needed then; the cost is the order's price).</param>
 /// <param name="Serials">A serial-tracked item: the serial numbers, separated by commas, spaces or new lines, as many as the quantity (needed when stock comes in); left out on an issue, the oldest are taken.</param>
 public sealed record StockLineInput(
-    string? Item, string? Location, string? ToLocation, decimal? Quantity, decimal? UnitCost, string? Batch = null, DateOnly? Expiry = null, string? Serials = null);
+    string? Item, string? Location, string? ToLocation, decimal? Quantity, decimal? UnitCost, string? Batch = null, DateOnly? Expiry = null, string? Serials = null, int? OrderLine = null);
 
 public sealed class StockLine
 {
@@ -56,10 +59,10 @@ public sealed class StockLine
 
     internal StockLine(
         int number, string item, string location, string? toLocation, decimal quantity, decimal? unitCost, string? batch = null, DateOnly? expiry = null,
-        string? serials = null)
+        string? serials = null, int? orderLine = null)
     {
         (LineNumber, ItemCode, LocationCode, ToLocationCode, Quantity, UnitCost) = (number, item, location, toLocation, quantity, unitCost);
-        (BatchCode, ExpiryDate, Serials) = (batch, expiry, serials);
+        (BatchCode, ExpiryDate, Serials, OrderLine) = (batch, expiry, serials, orderLine);
     }
 
     public int Id { get; private set; }
@@ -78,6 +81,9 @@ public sealed class StockLine
 
     /// <summary>The serial numbers of a serial-tracked item, one per row, in the order typed.</summary>
     public string? Serials { get; private set; }
+
+    /// <summary>The line of the order this line receives (only on a receipt against an order).</summary>
+    public int? OrderLine { get; private set; }
 
     public IReadOnlyList<string> SerialList => Serials is null ? [] : Serials.Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
@@ -118,6 +124,9 @@ public sealed class StockDocument : AggregateRoot<int>, ITenantOwned
     public string? ToWarehouseCode { get; private set; }
 
     public string? Reference { get; private set; }
+
+    /// <summary>The Purchasing order this receipt is against, if any. Fixed when the document is made.</summary>
+    public string? OrderNumber { get; private set; }
     public string? Notes { get; private set; }
 
     /// <summary>For a reversal: the document it reverses.</summary>
@@ -156,10 +165,15 @@ public sealed class StockDocument : AggregateRoot<int>, ITenantOwned
 
     public static StockDocument Create(
         StockKind kind, string companyCode, string warehouseCode, string? toWarehouseCode, DateOnly date, string? reference, string? notes,
-        IReadOnlyList<StockLineInput> lines, string? user)
+        IReadOnlyList<StockLineInput> lines, string? user, string? orderNumber = null)
     {
         if (!Enum.IsDefined(kind)) throw new DomainException("A stock document is a receipt, an issue, an adjustment or a transfer.");
-        var document = new StockDocument { CompanyCode = companyCode, Kind = kind, Status = StockStatus.Draft, CreatedBy = user };
+        if (!string.IsNullOrWhiteSpace(orderNumber) && kind != StockKind.Receipt) throw new DomainException("Only a receipt is made against an order.");
+        var document = new StockDocument
+        {
+            CompanyCode = companyCode, Kind = kind, Status = StockStatus.Draft, CreatedBy = user,
+            OrderNumber = string.IsNullOrWhiteSpace(orderNumber) ? null : Rules.Code(orderNumber, OrderCopy.NumberMaxLength)
+        };
         document.Set(warehouseCode, toWarehouseCode, date, reference, notes, lines);
         return document;
     }
@@ -171,10 +185,10 @@ public sealed class StockDocument : AggregateRoot<int>, ITenantOwned
         {
             CompanyCode = original.CompanyCode, Kind = original.Kind, Status = StockStatus.Posted, Number = number, Date = date,
             WarehouseCode = original.WarehouseCode, ToWarehouseCode = original.ToWarehouseCode, ReversesId = original.Id,
-            ReversesNumber = original.Number, CreatedBy = user, PostedBy = user, PostedAt = at
+            ReversesNumber = original.Number, OrderNumber = original.OrderNumber, CreatedBy = user, PostedBy = user, PostedAt = at
         };
         reversal._lines.AddRange(original.Lines.OrderBy(l => l.LineNumber)
-            .Select(l => new StockLine(l.LineNumber, l.ItemCode, l.LocationCode, l.ToLocationCode, l.Quantity, l.UnitCost, l.BatchCode, l.ExpiryDate, l.Serials)));
+            .Select(l => new StockLine(l.LineNumber, l.ItemCode, l.LocationCode, l.ToLocationCode, l.Quantity, l.UnitCost, l.BatchCode, l.ExpiryDate, l.Serials, l.OrderLine)));
         return reversal;
     }
 
@@ -341,6 +355,8 @@ public sealed class StockDocument : AggregateRoot<int>, ITenantOwned
         {
             throw Wrong(e.Message);
         }
+        if (OrderNumber is null && line.OrderLine is not null) throw Wrong("only a receipt against an order names an order line.");
+        if (OrderNumber is not null && line.OrderLine is null or <= 0) throw Wrong("choose the order line it receives.");
         if (batch is not null && serials is not null) throw Wrong("an item has a batch or serial numbers, not both.");
         if (expiry is not null && (batch is null || !adds)) throw Wrong("an expiry date goes with the batch that comes in.");
         if (expiry is { Year: < 1900 or > 2300 }) throw Wrong("check the expiry date.");
@@ -348,7 +364,7 @@ public sealed class StockDocument : AggregateRoot<int>, ITenantOwned
         if (serials is not null && Rules.SerialNumbers(serials).Count != decimal.ToInt32(Math.Abs(quantity)))
             throw Wrong($"{Rules.SerialNumbers(serials).Count} serial numbers for a quantity of {Math.Abs(quantity):0.####}; they are one each.");
 
-        return new StockLine(number, item, location, toLocation, quantity, cost, batch, expiry, serials);
+        return new StockLine(number, item, location, toLocation, quantity, cost, batch, expiry, serials, line.OrderLine);
     }
 }
 

@@ -133,6 +133,95 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Post
                     b.ToTable("items", "erp_inventory");
                 });
 
+            modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.OrderAggregate.OrderCopy", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("CompanyCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("SourceVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("SupplierCode")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "CompanyCode", "Number")
+                        .IsUnique();
+
+                    b.ToTable("purchase_orders", "erp_inventory");
+                });
+
+            modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.OrderAggregate.OrderTolerance", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("CompanyCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<decimal>("Percent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
+                    b.Property<int>("SourceVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "CompanyCode")
+                        .IsUnique();
+
+                    b.ToTable("purchase_tolerances", "erp_inventory");
+                });
+
             modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.SettingsAggregate.StockSettings", b =>
                 {
                     b.Property<int>("Id")
@@ -400,6 +489,10 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Post
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)");
 
+                    b.Property<string>("OrderNumber")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
                     b.Property<DateTimeOffset?>("PostedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -452,6 +545,8 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Post
                     b.HasIndex("TenantId", "CompanyCode", "Date");
 
                     b.HasIndex("TenantId", "CompanyCode", "Number");
+
+                    b.HasIndex("TenantId", "CompanyCode", "OrderNumber");
 
                     b.HasIndex("TenantId", "CompanyCode", "ReversesId");
 
@@ -721,6 +816,52 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Post
                     b.ToTable("integration_outbox", "erp_inventory");
                 });
 
+            modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.OrderAggregate.OrderCopy", b =>
+                {
+                    b.OwnsMany("ModularBlazor.Module.ERP.Inventory.Core.OrderAggregate.OrderLineCopy", "Lines", b1 =>
+                        {
+                            b1.Property<int>("Id")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("integer");
+
+                            NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b1.Property<int>("Id"));
+
+                            b1.Property<string>("ItemCode")
+                                .IsRequired()
+                                .HasMaxLength(30)
+                                .HasColumnType("character varying(30)");
+
+                            b1.Property<int>("LineNumber")
+                                .HasColumnType("integer");
+
+                            b1.Property<int>("OrderCopyId")
+                                .HasColumnType("integer");
+
+                            b1.Property<decimal>("Quantity")
+                                .HasPrecision(19, 4)
+                                .HasColumnType("numeric(19,4)");
+
+                            b1.Property<decimal>("ReceivedQuantity")
+                                .HasPrecision(19, 4)
+                                .HasColumnType("numeric(19,4)");
+
+                            b1.Property<decimal>("UnitPrice")
+                                .HasPrecision(19, 6)
+                                .HasColumnType("numeric(19,6)");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("OrderCopyId");
+
+                            b1.ToTable("purchase_order_lines", "erp_inventory");
+
+                            b1.WithOwner()
+                                .HasForeignKey("OrderCopyId");
+                        });
+
+                    b.Navigation("Lines");
+                });
+
             modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.StockAggregate.StockCount", b =>
                 {
                     b.OwnsMany("ModularBlazor.Module.ERP.Inventory.Core.StockAggregate.StockCountLine", "Lines", b1 =>
@@ -808,6 +949,9 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Post
                                 .IsRequired()
                                 .HasMaxLength(20)
                                 .HasColumnType("character varying(20)");
+
+                            b1.Property<int?>("OrderLine")
+                                .HasColumnType("integer");
 
                             b1.Property<decimal?>("PostedValue")
                                 .HasPrecision(19, 4)

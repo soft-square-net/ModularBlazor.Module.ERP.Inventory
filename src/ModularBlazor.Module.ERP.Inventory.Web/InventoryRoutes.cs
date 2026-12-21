@@ -14,6 +14,7 @@ public sealed class InventoryRoutes : ICarterModule
         StockDocumentEndpoints.Map(app.MapGroup("/documents").WithTags("Inventory").AddEndpointFilter<InventoryProblemsFilter>());
         StockCountEndpoints.Map(app.MapGroup("/counts").WithTags("Inventory").AddEndpointFilter<InventoryProblemsFilter>());
         StockEndpoints.Map(app.MapGroup("/stock").WithTags("Inventory").AddEndpointFilter<InventoryProblemsFilter>());
+        OrderEndpoints.Map(app.MapGroup("/orders").WithTags("Inventory").AddEndpointFilter<InventoryProblemsFilter>());
         ItemEndpoints.Map(app.MapGroup("/items").WithTags("Inventory").AddEndpointFilter<InventoryProblemsFilter>());
     }
 }

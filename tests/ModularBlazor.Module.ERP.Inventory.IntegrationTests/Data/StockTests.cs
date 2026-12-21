@@ -5,6 +5,7 @@ using soft.square.net.WebApi.Contracts.Security;
 using soft.square.net.WebApi.Data;
 using ModularBlazor.Module.ERP.Inventory.Core.CompanyAggregate;
 using ModularBlazor.Module.ERP.Inventory.Core.ItemAggregate;
+using ModularBlazor.Module.ERP.Inventory.Core.OrderAggregate;
 using ModularBlazor.Module.ERP.Inventory.Core.SettingsAggregate;
 using ModularBlazor.Module.ERP.Inventory.Core.StockAggregate;
 using ModularBlazor.Module.ERP.Inventory.Core.WarehouseAggregate;
@@ -44,12 +45,14 @@ public sealed partial class StockTests(PostgreSqlDatabase database) : IClassFixt
         private readonly IStockStore _store = new StockStore(context);
         public List<(string Type, object Data)> Published => _events.Published;
 
-        public StockPoster Poster => new(new EfRepository<ItemCopy>(context), new EfRepository<Warehouse>(context), new EfRepository<StockBalance>(context), _store);
+        public StockPoster Poster => new(new EfRepository<ItemCopy>(context), new EfRepository<Warehouse>(context), new EfRepository<StockBalance>(context), _store,
+            new EfRepository<OrderCopy>(context), new EfRepository<OrderTolerance>(context));
 
         public CreateStockDocumentHandler Create => new(new EfRepository<StockDocument>(context),
-            new CompanyDirectory(new EfRepository<CompanyCopy>(context), new NoCompanies()), Poster, new Caller(user));
+            new CompanyDirectory(new EfRepository<CompanyCopy>(context), new NoCompanies()), Poster,
+            new EfRepository<OrderCopy>(context), new Caller(user));
 
-        public UpdateStockDocumentHandler Update => new(new EfRepository<StockDocument>(context), Poster);
+        public UpdateStockDocumentHandler Update => new(new EfRepository<StockDocument>(context), Poster, new EfRepository<OrderCopy>(context));
 
         public DeleteStockDocumentHandler Delete => new(new EfRepository<StockDocument>(context));
 
@@ -57,11 +60,11 @@ public sealed partial class StockTests(PostgreSqlDatabase database) : IClassFixt
 
         public PostStockDocumentHandler Post => new(new EfRepository<StockDocument>(context), new EfRepository<StockSettings>(context),
             new EfRepository<Warehouse>(context), Companies, Poster, _store, new StockNumbers(context), new Transactions(context), _events, new Caller(user),
-            TimeProvider.System);
+            TimeProvider.System, new EfRepository<OrderCopy>(context), new EfRepository<OrderTolerance>(context));
 
         public ReverseStockDocumentHandler Reverse => new(new EfRepository<StockDocument>(context), new EfRepository<StockMove>(context),
             new EfRepository<StockSettings>(context), new EfRepository<Warehouse>(context), Companies, Poster, _store, new StockNumbers(context),
-            new Transactions(context), _events, new Caller(user), TimeProvider.System);
+            new Transactions(context), _events, new Caller(user), TimeProvider.System, new EfRepository<OrderCopy>(context));
 
         public RetryLedgerHandler Retry => new(new EfRepository<StockDocument>(context), new EfRepository<StockMove>(context),
             new EfRepository<Warehouse>(context), Companies, _events);

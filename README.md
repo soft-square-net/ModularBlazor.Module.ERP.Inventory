@@ -75,6 +75,28 @@ Stock changes only by posting a **stock document** of one warehouse, with lines 
 - Posting publishes `erp-inventory.stock-posted.v1` (company, kind, number, date, warehouses, and every move with its
   value). It is the record of the moves; the booking is the posting request below.
 
+## Receiving against a purchase order
+
+A receipt can name a Purchasing order (`order` on the new document, or the *Against purchase order* box on the Stock
+documents screen, which fills the lines with what is left on each). Inventory keeps a copy of Purchasing's orders
+(`erp-purchasing.order-changed.v1`) and of its over-receipt tolerance (`erp-purchasing.settings-changed.v1`).
+
+- A line names the **order line** it receives, and the cost is **the order's price** whatever was typed: a difference
+  from the supplier's bill is settled when the bill is matched (G8).
+- Goods are received against an approved order, a partly received one or a received one (within the tolerance), and,
+  while an approved order is being **revised**, against its last approved lines. A draft that was never approved, a
+  cancelled and a closed order take none.
+- A line takes at most what is left: the ordered quantity plus the company's tolerance, less what was received. The check
+  runs when the draft is saved and again inside the posting transaction, so two drafts cannot together take more than the
+  order allows.
+- Posting publishes `erp-inventory.order-receipt.v1` (the order, the document and, per line, the order line, item,
+  quantity and price) and moves the received quantity on the copy at once; **Purchasing** records it and the order's status
+  moves. Reversing the receipt publishes the same event with negative quantities and takes the quantity back.
+- Finance gets the receipt as document type **`goods-received`** (not `stock-receipt`): `stock` in, `goods-received`
+  (*goods received, not invoiced*) against it, until the supplier's bill clears it (G8). **The accountant adds the rules for
+  `goods-received` in Finance's *Posting* screen** (`stock` as a debit, `goods-received` as a credit, to the accounts of
+  their choice).
+
 ## Stock counts
 
 A count starts for a warehouse or one location and copies what is held there (item, location, batch or serial number,
@@ -119,6 +141,7 @@ role and no accounts. Finance's posting rules (per company, screen *Posting* in 
 | Document type | Roles |
 | --- | --- |
 | `stock-receipt` | `stock` (in), `goods-received` (against it) |
+| `goods-received` | the same roles, for a receipt against a purchase order |
 | `stock-issue` | `stock` (out), `stock-issue` (against it) |
 | `stock-adjustment` | `stock` (either way), `stock-adjustment` (against it) |
 | `stock-transfer` | only the warehouses' roles |
@@ -148,12 +171,14 @@ role and no accounts. Finance's posting rules (per company, screen *Posting* in 
 | `GET /documents/{company}?kind=&status=&warehouse=&skip=&take=`, `GET /documents/{company}/{id}` | `erp-inventory.stock.read` |
 | `POST /documents/{company}`, `PUT /documents/{company}/{id}`, `DELETE /documents/{company}/{id}?version=` | `erp-inventory.stock.write` |
 | `POST /documents/{company}/{id}/post`, `POST /documents/{company}/{id}/reverse`, `POST /documents/{company}/{id}/ledger` (send again) | `erp-inventory.stock.post` |
+| `GET /orders/{company}?supplier=`, `GET /orders/{company}/{number}` (what is left on each line) | `erp-inventory.stock.read` |
 | `GET /stock/{company}?warehouse=&search=&withStockOnly=&skip=&take=` | `erp-inventory.stock.read` |
 | `GET /stock/{company}/{warehouse}/{item}/locations`, `GET /stock/{company}/moves?warehouse=&item=&skip=&take=` | `erp-inventory.stock.read` |
 
 It publishes `erp-inventory.warehouse-changed.v1` (the warehouse with its locations), `.settings-changed.v1` and
-`.stock-posted.v1`. It
-handles `erp-masterdata.company-changed.v1` and `erp-masterdata.item-changed.v1`.
+`.stock-posted.v1`, and `erp-inventory.order-receipt.v1` for receipts against an order. It
+handles `erp-masterdata.company-changed.v1`, `erp-masterdata.item-changed.v1`, `erp-purchasing.order-changed.v1` and
+`erp-purchasing.settings-changed.v1`.
 
 ## MasterData
 

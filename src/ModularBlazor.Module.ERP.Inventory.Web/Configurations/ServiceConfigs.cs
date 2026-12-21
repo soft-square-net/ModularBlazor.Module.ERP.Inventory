@@ -6,6 +6,7 @@ using ModularBlazor.Module.ERP.Inventory.Infrastructure;
 using ModularBlazor.Module.ERP.Inventory.UseCases;
 using ModularBlazor.Module.ERP.Inventory.UseCases.Companies;
 using ModularBlazor.Module.ERP.Inventory.UseCases.Items;
+using ModularBlazor.Module.ERP.Inventory.UseCases.Orders;
 using ModularBlazor.Module.ERP.Inventory.UseCases.Stock;
 
 namespace ModularBlazor.Module.ERP.Inventory.Web.Configurations;
@@ -25,6 +26,8 @@ public static class ServiceConfigs
         services.AddIntegrationHandler<EntryPostedHandler>(InventoryEvents.EntryPosted);
         services.AddIntegrationHandler<PostingRejectedHandler>(InventoryEvents.PostingRejected);
         services.AddIntegrationHandler<ItemChangedHandler>(InventoryEvents.ItemChanged);
+        services.AddIntegrationHandler<OrderChangedHandler>(InventoryEvents.PurchasingOrderChanged);
+        services.AddIntegrationHandler<PurchasingSettingsChangedHandler>(InventoryEvents.PurchasingSettingsChanged);
 
         services.AddMediatorSourceGen();
         return services;

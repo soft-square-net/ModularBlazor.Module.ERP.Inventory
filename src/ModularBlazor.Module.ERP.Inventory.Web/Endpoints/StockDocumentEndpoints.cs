@@ -6,7 +6,8 @@ namespace ModularBlazor.Module.ERP.Inventory.Web.Endpoints;
 public static class StockDocumentEndpoints
 {
     public sealed record StockDocumentInput(
-        StockKind Kind, string Warehouse, string? ToWarehouse, DateOnly Date, string? Reference, string? Notes, IReadOnlyList<StockLineInput> Lines);
+        StockKind Kind, string Warehouse, string? ToWarehouse, DateOnly Date, string? Reference, string? Notes, IReadOnlyList<StockLineInput> Lines,
+        string? Order = null);
 
     public sealed record StockDocumentEdit(
         int Version, string Warehouse, string? ToWarehouse, DateOnly Date, string? Reference, string? Notes, IReadOnlyList<StockLineInput> Lines);
@@ -35,7 +36,7 @@ public static class StockDocumentEndpoints
         (await sender.Send(new GetStockDocumentQuery(company, id), ct)).ToOkResult();
 
     private static async Task<Results<Created<StockDocumentDto>, ProblemHttpResult>> CreateAsync(string company, StockDocumentInput b, ISender sender, CancellationToken ct) =>
-        (await sender.Send(new CreateStockDocumentCommand(company, b.Kind, b.Warehouse, b.ToWarehouse, b.Date, b.Reference, b.Notes, b.Lines), ct))
+        (await sender.Send(new CreateStockDocumentCommand(company, b.Kind, b.Warehouse, b.ToWarehouse, b.Date, b.Reference, b.Notes, b.Lines, b.Order), ct))
             .ToCreatedResult(d => $"documents/{company}/{d.Id}");
 
     private static async Task<Results<Ok<StockDocumentDto>, ProblemHttpResult>> UpdateAsync(string company, int id, StockDocumentEdit b, ISender sender, CancellationToken ct) =>

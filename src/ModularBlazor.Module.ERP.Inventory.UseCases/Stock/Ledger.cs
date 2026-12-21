@@ -38,6 +38,11 @@ public static class LedgerRequests
 {
     public const string SourceModule = "erp-inventory";
 
+    /// <summary>A receipt against an order is the document type <c>goods-received</c>: stock in, goods received not invoiced against it, until the bill clears it.</summary>
+    public const string GoodsReceived = "goods-received";
+
+    public static string TypeOf(StockDocument document) => document.OrderNumber is not null ? GoodsReceived : TypeOf(document.Kind);
+
     public static string TypeOf(StockKind kind) => kind switch
     {
         StockKind.Receipt => "stock-receipt",
@@ -81,7 +86,7 @@ public static class LedgerRequests
         if (lines.Count == 0) return false;
 
         document.SendToLedger();
-        var type = TypeOf(document.Kind);
+        var type = TypeOf(document);
         var id = document.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var what = document.IsReversal ? $"{document.Number} reverses {document.ReversesNumber}" : document.Number;
         events.Publish($"{SourceModule}.posting-requested.v1",
