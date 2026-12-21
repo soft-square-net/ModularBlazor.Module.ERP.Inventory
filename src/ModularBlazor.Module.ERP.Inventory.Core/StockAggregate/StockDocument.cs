@@ -44,14 +44,23 @@ public enum LedgerStatus
 /// <param name="ToLocation">A transfer's target, in the document's other warehouse (or in the same one).</param>
 /// <param name="Quantity">Above zero; for an adjustment, positive adds and negative takes out.</param>
 /// <param name="UnitCost">A receipt's cost of one unit (needed). An adjustment that adds may give one; left out, it is added at the average cost.</param>
-public sealed record StockLineInput(string? Item, string? Location, string? ToLocation, decimal? Quantity, decimal? UnitCost);
+/// <param name="Batch">A batch-tracked item: the batch coming in (needed), or the batch to take; left out, an issue takes the batch that expires first.</param>
+/// <param name="Expiry">The expiry date of a batch coming in; left out, it does not expire.</param>
+/// <param name="Serials">A serial-tracked item: the serial numbers, separated by commas, spaces or new lines, as many as the quantity (needed when stock comes in); left out on an issue, the oldest are taken.</param>
+public sealed record StockLineInput(
+    string? Item, string? Location, string? ToLocation, decimal? Quantity, decimal? UnitCost, string? Batch = null, DateOnly? Expiry = null, string? Serials = null);
 
 public sealed class StockLine
 {
     private StockLine() { } // EF Core
 
-    internal StockLine(int number, string item, string location, string? toLocation, decimal quantity, decimal? unitCost) =>
+    internal StockLine(
+        int number, string item, string location, string? toLocation, decimal quantity, decimal? unitCost, string? batch = null, DateOnly? expiry = null,
+        string? serials = null)
+    {
         (LineNumber, ItemCode, LocationCode, ToLocationCode, Quantity, UnitCost) = (number, item, location, toLocation, quantity, unitCost);
+        (BatchCode, ExpiryDate, Serials) = (batch, expiry, serials);
+    }
 
     public int Id { get; private set; }
     public int LineNumber { get; private set; }
@@ -60,6 +69,17 @@ public sealed class StockLine
     public string? ToLocationCode { get; private set; }
     public decimal Quantity { get; private set; }
     public decimal? UnitCost { get; private set; }
+
+    /// <summary>The batch of a batch-tracked item (null: an issue takes the batch that expires first).</summary>
+    public string? BatchCode { get; private set; }
+
+    /// <summary>The expiry date of the batch that comes in.</summary>
+    public DateOnly? ExpiryDate { get; private set; }
+
+    /// <summary>The serial numbers of a serial-tracked item, one per row, in the order typed.</summary>
+    public string? Serials { get; private set; }
+
+    public IReadOnlyList<string> SerialList => Serials is null ? [] : Serials.Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
     /// <summary>What the line moved, once posted: the value of the quantity that left or came in.</summary>
     public decimal? PostedValue { get; private set; }
@@ -154,7 +174,7 @@ public sealed class StockDocument : AggregateRoot<int>, ITenantOwned
             ReversesNumber = original.Number, CreatedBy = user, PostedBy = user, PostedAt = at
         };
         reversal._lines.AddRange(original.Lines.OrderBy(l => l.LineNumber)
-            .Select(l => new StockLine(l.LineNumber, l.ItemCode, l.LocationCode, l.ToLocationCode, l.Quantity, l.UnitCost)));
+            .Select(l => new StockLine(l.LineNumber, l.ItemCode, l.LocationCode, l.ToLocationCode, l.Quantity, l.UnitCost, l.BatchCode, l.ExpiryDate, l.Serials)));
         return reversal;
     }
 
@@ -303,7 +323,32 @@ public sealed class StockDocument : AggregateRoot<int>, ITenantOwned
             throw Wrong("only a transfer has a location to go to.");
         }
 
-        return new StockLine(number, item, location, toLocation, quantity, cost);
+        // Batch, expiry and serial numbers. Whether the item is tracked is checked against the item when the document is saved.
+        string? batch = null, serials = null;
+        DateOnly? expiry = line.Expiry;
+        var adds = Kind == StockKind.Receipt || (Kind == StockKind.Adjustment && quantity > 0);
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(line.Batch)) batch = Rules.Lot(line.Batch);
+            var list = Rules.SerialNumbers(line.Serials);
+            if (list.Count > 0)
+            {
+                serials = string.Join('\n', list);
+                if (serials.Length > Rules.SerialsMaxLength) throw new DomainException("The serial numbers are too long.");
+            }
+        }
+        catch (DomainException e)
+        {
+            throw Wrong(e.Message);
+        }
+        if (batch is not null && serials is not null) throw Wrong("an item has a batch or serial numbers, not both.");
+        if (expiry is not null && (batch is null || !adds)) throw Wrong("an expiry date goes with the batch that comes in.");
+        if (expiry is { Year: < 1900 or > 2300 }) throw Wrong("check the expiry date.");
+        if (serials is not null && decimal.Truncate(Math.Abs(quantity)) != Math.Abs(quantity)) throw Wrong("serial numbers are counted in whole units.");
+        if (serials is not null && Rules.SerialNumbers(serials).Count != decimal.ToInt32(Math.Abs(quantity)))
+            throw Wrong($"{Rules.SerialNumbers(serials).Count} serial numbers for a quantity of {Math.Abs(quantity):0.####}; they are one each.");
+
+        return new StockLine(number, item, location, toLocation, quantity, cost, batch, expiry, serials);
     }
 }
 
@@ -358,6 +403,9 @@ public static class StockDocumentTypes
 {
     public const string Reversal = "reversal";
 
+    /// <summary>A stock count's number (<c>CNT-2027-000001</c>).</summary>
+    public const string Count = "count";
+
     public static string For(StockKind kind) => kind switch
     {
         StockKind.Receipt => "receipt",
@@ -373,6 +421,7 @@ public static class StockDocumentTypes
         "issue" => "ISS",
         "adjustment" => "ADJ",
         "transfer" => "TRF",
+        Count => "CNT",
         Reversal => "REV",
         _ => throw new DomainException("Unknown kind of stock document.")
     };

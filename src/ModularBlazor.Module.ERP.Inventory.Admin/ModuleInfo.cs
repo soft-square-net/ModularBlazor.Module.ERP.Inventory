@@ -12,3 +12,5 @@ using soft.square.net.ModularBlazor.Abstractions.Shell;
 [assembly: MenuLink("erp-inventory-warehouses", "Warehouses", "erp-inventory", Parent = "inventory", Order = 1)]
 [assembly: MenuLink("erp-inventory-documents", "Stock documents", "erp-inventory/documents", Parent = "inventory", Order = 2)]
 [assembly: MenuLink("erp-inventory-stock", "Stock on hand", "erp-inventory/stock", Parent = "inventory", Order = 3)]
+[assembly: MenuLink("erp-inventory-counts", "Stock counts", "erp-inventory/counts", Parent = "inventory", Order = 5)]
+[assembly: MenuLink("erp-inventory-expiry", "Batches by expiry", "erp-inventory/expiry", Parent = "inventory", Order = 4)]

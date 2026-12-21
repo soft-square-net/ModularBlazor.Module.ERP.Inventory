@@ -21,7 +21,7 @@ public static class InventoryPermissions
         new(ItemsRead, "View the items stock is kept for"),
         new(ItemsSync, "Bring in the items MasterData made before Inventory was installed"),
         new(StockRead, "View stock on hand, stock moves and stock documents"),
-        new(StockWrite, "Write and remove draft stock documents"),
-        new(StockPost, "Post and reverse stock documents") { BlockedWhileActing = true }
+        new(StockWrite, "Write and remove draft stock documents, and start, count and close stock counts"),
+        new(StockPost, "Post and reverse stock documents, and approve stock counts") { BlockedWhileActing = true }
     ];
 }

@@ -181,6 +181,9 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Post
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<DateOnly?>("ExpiryDate")
+                        .HasColumnType("date");
+
                     b.Property<string>("ItemCode")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -191,9 +194,91 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Post
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<string>("Lot")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasDefaultValue("*");
+
                     b.Property<decimal>("Quantity")
                         .HasPrecision(19, 4)
                         .HasColumnType("numeric(19,4)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<decimal?>("UnitCost")
+                        .HasPrecision(19, 6)
+                        .HasColumnType("numeric(19,6)");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.Property<string>("WarehouseCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "CompanyCode", "ItemCode", "Lot");
+
+                    b.HasIndex("TenantId", "CompanyCode", "ItemCode", "WarehouseCode", "LocationCode", "Lot")
+                        .IsUnique();
+
+                    b.ToTable("stock_balances", "erp_inventory");
+                });
+
+            modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.StockAggregate.StockCount", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("AdjustmentId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("AdjustmentNumber")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("CompanyCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("LocationCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("StartedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
 
                     b.Property<string>("TenantId")
                         .IsRequired()
@@ -213,10 +298,12 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Post
 
                     b.HasIndex("TenantId");
 
-                    b.HasIndex("TenantId", "CompanyCode", "ItemCode", "WarehouseCode", "LocationCode")
+                    b.HasIndex("TenantId", "CompanyCode", "Number")
                         .IsUnique();
 
-                    b.ToTable("stock_balances", "erp_inventory");
+                    b.HasIndex("TenantId", "CompanyCode", "StartedAt");
+
+                    b.ToTable("stock_counts", "erp_inventory");
                 });
 
             modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.StockAggregate.StockCounter", b =>
@@ -449,6 +536,9 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Post
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)");
 
+                    b.Property<DateOnly?>("ExpiryDate")
+                        .HasColumnType("date");
+
                     b.Property<string>("ItemCode")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -466,6 +556,13 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Post
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Lot")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasDefaultValue("*");
 
                     b.Property<DateTimeOffset>("PostedAt")
                         .HasColumnType("timestamp with time zone");
@@ -624,6 +721,64 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Post
                     b.ToTable("integration_outbox", "erp_inventory");
                 });
 
+            modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.StockAggregate.StockCount", b =>
+                {
+                    b.OwnsMany("ModularBlazor.Module.ERP.Inventory.Core.StockAggregate.StockCountLine", "Lines", b1 =>
+                        {
+                            b1.Property<int>("Id")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("integer");
+
+                            NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b1.Property<int>("Id"));
+
+                            b1.Property<decimal?>("Counted")
+                                .HasPrecision(19, 4)
+                                .HasColumnType("numeric(19,4)");
+
+                            b1.Property<decimal>("Expected")
+                                .HasPrecision(19, 4)
+                                .HasColumnType("numeric(19,4)");
+
+                            b1.Property<DateOnly?>("ExpiryDate")
+                                .HasColumnType("date");
+
+                            b1.Property<bool>("FromSnapshot")
+                                .HasColumnType("boolean");
+
+                            b1.Property<string>("ItemCode")
+                                .IsRequired()
+                                .HasMaxLength(30)
+                                .HasColumnType("character varying(30)");
+
+                            b1.Property<int>("LineNumber")
+                                .HasColumnType("integer");
+
+                            b1.Property<string>("LocationCode")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("character varying(20)");
+
+                            b1.Property<string>("Lot")
+                                .IsRequired()
+                                .HasMaxLength(50)
+                                .HasColumnType("character varying(50)");
+
+                            b1.Property<int>("StockCountId")
+                                .HasColumnType("integer");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("StockCountId");
+
+                            b1.ToTable("stock_count_lines", "erp_inventory");
+
+                            b1.WithOwner()
+                                .HasForeignKey("StockCountId");
+                        });
+
+                    b.Navigation("Lines");
+                });
+
             modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.StockAggregate.StockDocument", b =>
                 {
                     b.OwnsMany("ModularBlazor.Module.ERP.Inventory.Core.StockAggregate.StockLine", "Lines", b1 =>
@@ -633,6 +788,13 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Post
                                 .HasColumnType("integer");
 
                             NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b1.Property<int>("Id"));
+
+                            b1.Property<string>("BatchCode")
+                                .HasMaxLength(50)
+                                .HasColumnType("character varying(50)");
+
+                            b1.Property<DateOnly?>("ExpiryDate")
+                                .HasColumnType("date");
 
                             b1.Property<string>("ItemCode")
                                 .IsRequired()
@@ -654,6 +816,10 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Post
                             b1.Property<decimal>("Quantity")
                                 .HasPrecision(19, 4)
                                 .HasColumnType("numeric(19,4)");
+
+                            b1.Property<string>("Serials")
+                                .HasMaxLength(20000)
+                                .HasColumnType("character varying(20000)");
 
                             b1.Property<int>("StockDocumentId")
                                 .HasColumnType("integer");

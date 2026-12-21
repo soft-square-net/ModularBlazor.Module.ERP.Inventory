@@ -71,9 +71,44 @@ Stock changes only by posting a **stock document** of one warehouse, with lines 
 - **Reversing** a posted document posts a new document (`REV`) of the same kind with the opposite moves, at the values the
   original moved, and marks the original as reversed. It is refused when the stock it took in is gone (unless the company
   allows negative stock), when the document was already reversed, and for a reversal itself.
-- Items tracked by batch or serial number are refused for now; entering them comes with the next slice.
+- Items tracked by batch or serial number: see *Batches and serial numbers* below.
 - Posting publishes `erp-inventory.stock-posted.v1` (company, kind, number, date, warehouses, and every move with its
   value). It is the record of the moves; the booking is the posting request below.
+
+## Stock counts
+
+A count starts for a warehouse or one location and copies what is held there (item, location, batch or serial number,
+expected quantity), numbered `CNT-yyyy-nnnnnn`. While it is *counting* the expected quantities are hidden: people type what
+they find, 0 where nothing is left, and may add a row for what the system does not list (a serial number counts 1 or 0).
+Closing needs every line counted and shows the differences. Approving builds one adjustment from them (shortage out at the
+average cost, surplus in at the average cost, serial numbers grouped per item and location) and posts it, with the count
+number as its reference. A posting that is refused keeps the draft on the count; approving again posts it. Stock that
+moved after the sheet started is not undone: the difference is the count against the snapshot. Counts need
+`erp-inventory.stock.write`; approving needs `erp-inventory.stock.post`. Endpoints: `/counts/{company}`.
+
+## Batches and serial numbers
+
+An item's tracking (none, batch, serial) comes from MasterData. Stock is kept per location and, for a tracked item, per
+batch or serial number (a balance row each; a serial number's row holds 0 or 1).
+
+- **Batch item:** stock in names the batch (needed) and may give its expiry date (none: it never expires). A batch has one
+  expiry date: receiving it again with another date is refused while any of it is in stock. A batch is not received
+  already expired.
+- **Serial item:** stock in lists the serial numbers on the line, as many as the quantity (whole units), separated by
+  commas, spaces or new lines. A serial number that is already in stock anywhere in the company is refused, and none
+  repeats within a document. Each serial number keeps the cost it came in at and goes out at it (a transfer moves it).
+- **Stock out** (issue, adjustment down, transfer): name the batch or serial numbers, or leave them out. Without a batch,
+  the batches at that location are taken **expiry first** (no expiry last), across batches when one is not enough; **expired
+  batches are skipped**. Naming an expired batch is refused except on an adjustment, so expired stock can be written off
+  but not issued by mistake. Without serial numbers the oldest are taken. A batch issue's value is the average cost of the
+  item in the warehouse, shared over the batches by quantity.
+- A transfer carries each batch (with its expiry date) and serial number to the target; a reversal puts them back.
+- Negative stock (when the company allows it) only applies to a named batch or to an item that is not tracked; a serial
+  number that is not at the location can never be issued.
+- **Batches by expiry** (screen and `GET /stock/{company}/expiry?warehouse=&withinDays=`): the batches that hold stock,
+  soonest expiry first; `withinDays` keeps those expiring within that many days, and the expired ones.
+- Known gap: two documents receiving the same serial number into different warehouses at the same moment can both pass
+  the check; the stock levels stay right, the serial number would then exist twice.
 
 ## Posting to Finance
 

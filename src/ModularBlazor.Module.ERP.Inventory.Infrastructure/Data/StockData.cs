@@ -71,14 +71,11 @@ public sealed class StockStore(InventoryDbContext db) : IStockStore
 
     public IReadOnlyList<StockMove> Added => _added;
 
-    public async Task EnsureAsync(string companyCode, IEnumerable<LevelKey> levels, IEnumerable<BalanceKey> balances, CancellationToken ct)
+    public async Task EnsureAsync(string companyCode, IEnumerable<LevelKey> levels, CancellationToken ct)
     {
         foreach (var key in levels.OrderBy(k => k.Warehouse, StringComparer.Ordinal).ThenBy(k => k.Item, StringComparer.Ordinal))
             await MakeAsync(db.StockLevels.Where(l => l.CompanyCode == companyCode && l.ItemCode == key.Item && l.WarehouseCode == key.Warehouse),
                 () => new StockLevel(companyCode, key.Item, key.Warehouse), ct);
-        foreach (var key in balances.OrderBy(k => k.Warehouse, StringComparer.Ordinal).ThenBy(k => k.Item, StringComparer.Ordinal).ThenBy(k => k.Location, StringComparer.Ordinal))
-            await MakeAsync(db.StockBalances.Where(b => b.CompanyCode == companyCode && b.ItemCode == key.Item && b.WarehouseCode == key.Warehouse && b.LocationCode == key.Location),
-                () => new StockBalance(companyCode, key.Item, key.Warehouse, key.Location), ct);
     }
 
     private async Task MakeAsync<T>(IQueryable<T> existing, Func<T> make, CancellationToken ct) where T : class
@@ -100,7 +97,7 @@ public sealed class StockStore(InventoryDbContext db) : IStockStore
         }
     }
 
-    public async Task LoadAsync(string companyCode, IEnumerable<LevelKey> levels, IEnumerable<BalanceKey> balances, CancellationToken ct)
+    public async Task LoadAsync(string companyCode, IEnumerable<LevelKey> levels, CancellationToken ct)
     {
         if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("Stock rows are locked inside the transaction that posts.");
         _levels.Clear();
@@ -114,21 +111,42 @@ public sealed class StockStore(InventoryDbContext db) : IStockStore
             await row.ExecuteUpdateAsync(s => s.SetProperty(l => l.Version, l => l.Version), ct);
             _levels[key] = await row.SingleAsync(ct);
         }
-        foreach (var key in balances.OrderBy(k => k.Warehouse, StringComparer.Ordinal).ThenBy(k => k.Item, StringComparer.Ordinal).ThenBy(k => k.Location, StringComparer.Ordinal))
-        {
-            var row = db.StockBalances.Where(b => b.CompanyCode == companyCode && b.ItemCode == key.Item && b.WarehouseCode == key.Warehouse && b.LocationCode == key.Location);
-            await row.ExecuteUpdateAsync(s => s.SetProperty(b => b.Version, b => b.Version), ct);
-            _balances[key] = await row.SingleAsync(ct);
-        }
     }
 
     public StockLevel Level(LevelKey key) => _levels.TryGetValue(key, out var level)
         ? level
         : throw new InvalidOperationException($"The level of {key.Item} in {key.Warehouse} was not loaded.");
 
-    public StockBalance Balance(BalanceKey key) => _balances.TryGetValue(key, out var balance)
-        ? balance
-        : throw new InvalidOperationException($"The balance of {key.Item} at {key.Location} in {key.Warehouse} was not loaded.");
+    public async Task<StockBalance> BalanceAsync(string companyCode, BalanceKey key, CancellationToken ct)
+    {
+        if (_balances.TryGetValue(key, out var known)) return known;
+        RequireLocked(key.Item, key.Warehouse);
+
+        var balance = await db.StockBalances.SingleOrDefaultAsync(
+            b => b.CompanyCode == companyCode && b.ItemCode == key.Item && b.WarehouseCode == key.Warehouse && b.LocationCode == key.Location && b.Lot == key.Lot, ct);
+        if (balance is null)
+        {
+            balance = new StockBalance(companyCode, key.Item, key.Warehouse, key.Location, key.Lot);
+            db.Add(balance);
+        }
+        return _balances[key] = balance;
+    }
+
+    public async Task<IReadOnlyList<StockBalance>> LotsAtAsync(string companyCode, string item, string warehouse, string location, CancellationToken ct)
+    {
+        RequireLocked(item, warehouse);
+        var held = await db.StockBalances.Where(
+            b => b.CompanyCode == companyCode && b.ItemCode == item && b.WarehouseCode == warehouse && b.LocationCode == location && b.Lot != "" && b.Quantity != 0)
+            .OrderBy(b => b.Id).ToListAsync(ct);
+        foreach (var balance in held) _balances.TryAdd(new BalanceKey(item, warehouse, location, balance.Lot), balance); // the tracked row, not a second copy
+        return [.. _balances.Values.Where(b => b.ItemCode == item && b.WarehouseCode == warehouse && b.LocationCode == location && b.Lot != "").OrderBy(b => b.Id)];
+    }
+
+    private void RequireLocked(string item, string warehouse)
+    {
+        if (!_levels.ContainsKey(new LevelKey(item, warehouse)))
+            throw new InvalidOperationException($"The level of {item} in {warehouse} is not locked, so its balances are not read.");
+    }
 
     public void Add(StockMove move)
     {

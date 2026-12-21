@@ -85,7 +85,7 @@
                     {
                       @foreach (var p in _locations)
                       {
-                        <span class="iv-chip"><bdi dir="ltr">@p.LocationCode</bdi>: <bdi dir="ltr">@Quantity(p.Quantity)</bdi></span>
+                        <span class="iv-chip"><bdi dir="ltr">@p.LocationCode@(p.Lot is null ? "" : " · " + p.Lot)@(p.Expiry is { } expiry ? " · " + expiry.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "")</bdi>: <bdi dir="ltr">@Quantity(p.Quantity)</bdi></span>
                       }
                     }
                   </td>
@@ -116,7 +116,7 @@
         else
         {
           <table class="iv-table iv-moves-table">
-            <thead><tr><th>@L["Date"]</th><th>@L["Document"]</th><th>@L["Item"]</th><th>@L["Warehouse"]</th><th>@L["Location"]</th><th>@L["Quantity"]</th><th>@L["Value"]</th></tr></thead>
+            <thead><tr><th>@L["Date"]</th><th>@L["Document"]</th><th>@L["Item"]</th><th>@L["Warehouse"]</th><th>@L["Location"]</th><th>@L["Batch or serial number"]</th><th>@L["Quantity"]</th><th>@L["Value"]</th></tr></thead>
             <tbody>
               @foreach (var m in _moves)
               {
@@ -126,6 +126,7 @@
                   <td><bdi dir="ltr">@m.ItemCode</bdi></td>
                   <td><bdi dir="ltr">@m.WarehouseCode</bdi></td>
                   <td><bdi dir="ltr">@m.LocationCode</bdi></td>
+                  <td><bdi dir="ltr">@m.Lot</bdi></td>
                   <td><bdi dir="ltr">@Quantity(m.Quantity)</bdi></td>
                   <td><bdi dir="ltr">@Money(m.Value)</bdi></td>
                 </tr>

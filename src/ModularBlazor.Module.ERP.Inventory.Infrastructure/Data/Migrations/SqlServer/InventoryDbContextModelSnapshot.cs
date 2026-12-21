@@ -181,6 +181,9 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.SqlS
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<DateOnly?>("ExpiryDate")
+                        .HasColumnType("date");
+
                     b.Property<string>("ItemCode")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -191,9 +194,91 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.SqlS
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<string>("Lot")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasDefaultValue("*");
+
                     b.Property<decimal>("Quantity")
                         .HasPrecision(19, 4)
                         .HasColumnType("decimal(19,4)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<decimal?>("UnitCost")
+                        .HasPrecision(19, 6)
+                        .HasColumnType("decimal(19,6)");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.Property<string>("WarehouseCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "CompanyCode", "ItemCode", "Lot");
+
+                    b.HasIndex("TenantId", "CompanyCode", "ItemCode", "WarehouseCode", "LocationCode", "Lot")
+                        .IsUnique();
+
+                    b.ToTable("stock_balances", "erp_inventory");
+                });
+
+            modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.StockAggregate.StockCount", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("AdjustmentId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("AdjustmentNumber")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("CompanyCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("LocationCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("StartedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
 
                     b.Property<string>("TenantId")
                         .IsRequired()
@@ -213,10 +298,12 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.SqlS
 
                     b.HasIndex("TenantId");
 
-                    b.HasIndex("TenantId", "CompanyCode", "ItemCode", "WarehouseCode", "LocationCode")
+                    b.HasIndex("TenantId", "CompanyCode", "Number")
                         .IsUnique();
 
-                    b.ToTable("stock_balances", "erp_inventory");
+                    b.HasIndex("TenantId", "CompanyCode", "StartedAt");
+
+                    b.ToTable("stock_counts", "erp_inventory");
                 });
 
             modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.StockAggregate.StockCounter", b =>
@@ -449,6 +536,9 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.SqlS
                         .HasMaxLength(40)
                         .HasColumnType("nvarchar(40)");
 
+                    b.Property<DateOnly?>("ExpiryDate")
+                        .HasColumnType("date");
+
                     b.Property<string>("ItemCode")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -466,6 +556,13 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.SqlS
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Lot")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasDefaultValue("*");
 
                     b.Property<DateTimeOffset>("PostedAt")
                         .HasColumnType("datetimeoffset");
@@ -624,6 +721,64 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.SqlS
                     b.ToTable("integration_outbox", "erp_inventory");
                 });
 
+            modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.StockAggregate.StockCount", b =>
+                {
+                    b.OwnsMany("ModularBlazor.Module.ERP.Inventory.Core.StockAggregate.StockCountLine", "Lines", b1 =>
+                        {
+                            b1.Property<int>("Id")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("int");
+
+                            SqlServerPropertyBuilderExtensions.UseIdentityColumn(b1.Property<int>("Id"));
+
+                            b1.Property<decimal?>("Counted")
+                                .HasPrecision(19, 4)
+                                .HasColumnType("decimal(19,4)");
+
+                            b1.Property<decimal>("Expected")
+                                .HasPrecision(19, 4)
+                                .HasColumnType("decimal(19,4)");
+
+                            b1.Property<DateOnly?>("ExpiryDate")
+                                .HasColumnType("date");
+
+                            b1.Property<bool>("FromSnapshot")
+                                .HasColumnType("bit");
+
+                            b1.Property<string>("ItemCode")
+                                .IsRequired()
+                                .HasMaxLength(30)
+                                .HasColumnType("nvarchar(30)");
+
+                            b1.Property<int>("LineNumber")
+                                .HasColumnType("int");
+
+                            b1.Property<string>("LocationCode")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("nvarchar(20)");
+
+                            b1.Property<string>("Lot")
+                                .IsRequired()
+                                .HasMaxLength(50)
+                                .HasColumnType("nvarchar(50)");
+
+                            b1.Property<int>("StockCountId")
+                                .HasColumnType("int");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("StockCountId");
+
+                            b1.ToTable("stock_count_lines", "erp_inventory");
+
+                            b1.WithOwner()
+                                .HasForeignKey("StockCountId");
+                        });
+
+                    b.Navigation("Lines");
+                });
+
             modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.StockAggregate.StockDocument", b =>
                 {
                     b.OwnsMany("ModularBlazor.Module.ERP.Inventory.Core.StockAggregate.StockLine", "Lines", b1 =>
@@ -633,6 +788,13 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.SqlS
                                 .HasColumnType("int");
 
                             SqlServerPropertyBuilderExtensions.UseIdentityColumn(b1.Property<int>("Id"));
+
+                            b1.Property<string>("BatchCode")
+                                .HasMaxLength(50)
+                                .HasColumnType("nvarchar(50)");
+
+                            b1.Property<DateOnly?>("ExpiryDate")
+                                .HasColumnType("date");
 
                             b1.Property<string>("ItemCode")
                                 .IsRequired()
@@ -654,6 +816,10 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.SqlS
                             b1.Property<decimal>("Quantity")
                                 .HasPrecision(19, 4)
                                 .HasColumnType("decimal(19,4)");
+
+                            b1.Property<string>("Serials")
+                                .HasMaxLength(20000)
+                                .HasColumnType("nvarchar(max)");
 
                             b1.Property<int>("StockDocumentId")
                                 .HasColumnType("int");

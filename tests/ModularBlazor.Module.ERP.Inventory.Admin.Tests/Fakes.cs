@@ -85,6 +85,32 @@ public sealed class FakeApi : HttpMessageHandler
                                        "quantity": 12, "averageCost": 5.5, "value": 66 } ] }
             """,
         ["/api/erp-inventory/stock/HQ/MAIN/PEN/locations"] = """[ { "locationCode": "MAIN", "quantity": 8 }, { "locationCode": "A1", "quantity": 4 } ]""",
+        ["/api/erp-inventory/counts/HQ"] = """
+            { "total": 2, "items": [
+              { "id": 5, "number": "CNT-2027-000001", "status": "Counting", "warehouseCode": "MAIN", "startedAt": "2027-03-01T08:00:00+00:00", "lineCount": 2, "countedLines": 0 },
+              { "id": 6, "number": "CNT-2027-000002", "status": "Review", "warehouseCode": "MAIN", "locationCode": "A1", "startedAt": "2027-03-02T08:00:00+00:00", "lineCount": 1, "countedLines": 1 } ] }
+            """,
+        ["/api/erp-inventory/counts/HQ/5"] = """
+            { "id": 5, "number": "CNT-2027-000001", "status": "Counting", "warehouseCode": "MAIN", "startedAt": "2027-03-01T08:00:00+00:00", "version": 1,
+              "lines": [ { "lineNumber": 1, "itemCode": "PEN", "locationCode": "MAIN", "added": false },
+                         { "lineNumber": 2, "itemCode": "SN1", "locationCode": "MAIN", "lot": "S1", "added": false } ] }
+            """,
+        ["/api/erp-inventory/counts/HQ/6"] = """
+            { "id": 6, "number": "CNT-2027-000002", "status": "Review", "warehouseCode": "MAIN", "locationCode": "A1", "startedAt": "2027-03-02T08:00:00+00:00", "version": 3,
+              "lines": [ { "lineNumber": 1, "itemCode": "PEN", "locationCode": "A1", "expected": 4, "counted": 3, "difference": -1, "added": false } ] }
+            """,
+        ["/api/erp-inventory/counts/HQ/6/approve"] = """
+            { "id": 6, "number": "CNT-2027-000002", "status": "Approved", "warehouseCode": "MAIN", "locationCode": "A1", "startedAt": "2027-03-02T08:00:00+00:00", "version": 4,
+              "adjustmentNumber": "ADJ-2027-000001",
+              "lines": [ { "lineNumber": 1, "itemCode": "PEN", "locationCode": "A1", "expected": 4, "counted": 3, "difference": -1, "added": false } ] }
+            """,
+        ["/api/erp-inventory/stock/HQ/expiry"] = """
+            { "total": 2, "items": [
+              { "itemCode": "MLK", "itemNameEn": "Milk", "itemNameAr": "حليب", "warehouseCode": "MAIN", "locationCode": "MAIN", "batch": "B-OLD",
+                "expiry": "2027-03-10", "quantity": 4, "daysLeft": -5 },
+              { "itemCode": "MLK", "itemNameEn": "Milk", "itemNameAr": "حليب", "warehouseCode": "MAIN", "locationCode": "A1", "batch": "B-NEW",
+                "expiry": "2027-04-01", "quantity": 10, "daysLeft": 17 } ] }
+            """,
         ["/api/erp-inventory/stock/HQ/moves"] = """
             { "total": 1, "items": [ { "id": 1, "date": "2027-03-15", "kind": "Receipt", "documentNumber": "RCV-2027-000001", "documentId": 7, "lineNumber": 1,
                                        "itemCode": "PEN", "warehouseCode": "MAIN", "locationCode": "MAIN", "quantity": 10, "unitCost": 5, "value": 50 } ] }

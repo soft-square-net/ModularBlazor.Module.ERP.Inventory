@@ -25,6 +25,30 @@ public static class Rules
             : throw new DomainException($"A code is 1 to {maxLength} English letters, digits or hyphens.");
     }
 
+    public const int LotMaxLength = 50;
+    public const int MaxSerialsPerLine = 500;
+    public const int SerialsMaxLength = 20_000;
+
+    /// <summary>A batch code or a serial number: letters, digits and <c>- _ . /</c>, upper case, up to <see cref="LotMaxLength"/>.</summary>
+    public static string Lot(string? text, string what = "batch code")
+    {
+        var lot = text?.Trim().ToUpperInvariant() ?? "";
+        return lot.Length is > 0 and <= LotMaxLength && lot.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or '/')
+            ? lot
+            : throw new DomainException($"A {what} is 1 to {LotMaxLength} English letters, digits, hyphens, underscores, dots or slashes.");
+    }
+
+    /// <summary>The serial numbers typed in a box: separated by commas, semicolons, spaces or new lines. Each once.</summary>
+    public static IReadOnlyList<string> SerialNumbers(string? text)
+    {
+        var parts = (text ?? "").Split([',', ';', ' ', '\n', '\r', '\t', '،', '؛'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length > MaxSerialsPerLine) throw new DomainException($"A line takes at most {MaxSerialsPerLine} serial numbers; use more lines.");
+        var serials = parts.Select(p => Lot(p, "serial number")).ToList();
+        var twice = serials.GroupBy(s => s).FirstOrDefault(g => g.Count() > 1);
+        if (twice is not null) throw new DomainException($"The serial number {twice.Key} is listed twice.");
+        return serials;
+    }
+
     public const string DefaultLedgerRole = "stock";
     public const int LedgerRoleMaxLength = 50;
 

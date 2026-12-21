@@ -7,7 +7,9 @@ using ModularBlazor.Module.ERP.Inventory.UseCases.Companies;
 
 namespace ModularBlazor.Module.ERP.Inventory.UseCases.Stock;
 
-public sealed record StockLineDto(int LineNumber, string ItemCode, string LocationCode, string? ToLocationCode, decimal Quantity, decimal? UnitCost, decimal? Value);
+public sealed record StockLineDto(
+    int LineNumber, string ItemCode, string LocationCode, string? ToLocationCode, decimal Quantity, decimal? UnitCost, decimal? Value, string? Batch = null,
+    DateOnly? Expiry = null, string? Serials = null);
 
 public sealed record StockDocumentSummaryDto(
     int Id, StockKind Kind, StockStatus Status, string? Number, DateOnly Date, string WarehouseCode, string? ToWarehouseCode, string? Reference,
@@ -22,7 +24,7 @@ public sealed record StockDocumentDto(
     public static StockDocumentDto From(StockDocument d) => new(
         d.Id, d.Kind, d.Status, d.Number, d.Date, d.WarehouseCode, d.ToWarehouseCode, d.Reference, d.Notes, d.ReversesId, d.ReversesNumber,
         d.ReversedByNumber, d.CreatedBy, d.PostedBy, d.PostedAt, d.Version,
-        [.. d.Lines.OrderBy(l => l.LineNumber).Select(l => new StockLineDto(l.LineNumber, l.ItemCode, l.LocationCode, l.ToLocationCode, l.Quantity, l.UnitCost, l.PostedValue))],
+        [.. d.Lines.OrderBy(l => l.LineNumber).Select(l => new StockLineDto(l.LineNumber, l.ItemCode, l.LocationCode, l.ToLocationCode, l.Quantity, l.UnitCost, l.PostedValue, l.BatchCode, l.ExpiryDate, l.Serials))],
         d.LedgerStatus, d.LedgerEntry, d.LedgerCode, d.LedgerReason);
 
     public static StockDocumentSummaryDto Summary(StockDocument d) => new(
@@ -138,8 +140,8 @@ public sealed class PostStockDocumentHandler(
 
         // Rows and the counter are made first, outside the transaction: a race to make one is simply lost.
         var type = StockDocumentTypes.For(draft.Kind);
-        var (levels, balances) = StockPoster.KeysOf(draft);
-        await store.EnsureAsync(company, levels, balances, ct);
+        var levels = StockPoster.LevelsOf(draft);
+        await store.EnsureAsync(company, levels, ct);
         await numbers.EnsureAsync(company, type, draft.Date.Year, ct);
         var ledger = await LedgerFacts.LoadAsync(companies, warehouses, company, ct);
         if (!ledger.IsSuccess) return ledger.As<LedgerFacts, StockDocumentDto>();
@@ -151,12 +153,12 @@ public sealed class PostStockDocumentHandler(
             if (document.Version != command.Version) return Result<StockDocumentDto>.Conflict(Stale.Message("The document"));
             if (document.Status != StockStatus.Draft) return Result<StockDocumentDto>.Conflict($"{document.Number} is already posted.");
 
-            await store.LoadAsync(company, levels, balances, token);
+            await store.LoadAsync(company, levels, token);
             var number = await numbers.NextAsync(company, type, document.Date, token);
             var allowNegative = (await settings.FirstOrDefaultAsync(new StockSettingsSpec(company), token))?.AllowNegativeStock ?? false;
 
             var at = clock.GetUtcNow();
-            var (values, stopped) = poster.Apply(document, number, at, allowNegative);
+            var (values, stopped) = await poster.ApplyAsync(document, number, at, allowNegative, token);
             if (stopped is not null) return stopped.ToResult<StockDocumentDto>();
 
             document.Post(number, access.UserId, at, values!);
@@ -205,8 +207,7 @@ public sealed class ReverseStockDocumentHandler(
 
             var written = await moves.ListAsync(new DocumentMovesSpec(company, original.Id), token);
             HashSet<LevelKey> levels = [.. written.Select(m => new LevelKey(m.ItemCode, m.WarehouseCode))];
-            HashSet<BalanceKey> balances = [.. written.Select(m => new BalanceKey(m.ItemCode, m.WarehouseCode, m.LocationCode))];
-            await store.LoadAsync(company, levels, balances, token);
+            await store.LoadAsync(company, levels, token);
 
             var number = await numbers.NextAsync(company, type, date, token);
             var allowNegative = (await settings.FirstOrDefaultAsync(new StockSettingsSpec(company), token))?.AllowNegativeStock ?? false;
@@ -214,7 +215,7 @@ public sealed class ReverseStockDocumentHandler(
 
             var reversal = StockDocument.CreateReversal(original, number, date, access.UserId, at);
             await documents.AddAsync(reversal, token); // its id, for its moves
-            var (values, stopped) = poster.ApplyReversal(reversal, number, [.. written], at, allowNegative);
+            var (values, stopped) = await poster.ApplyReversalAsync(reversal, number, [.. written], at, allowNegative, token);
             if (stopped is not null) return stopped.ToResult<StockDocumentDto>();
 
             reversal.PostedReversal(values!);

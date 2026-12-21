@@ -32,6 +32,7 @@ public sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> opti
     public DbSet<StockBalance> StockBalances => Set<StockBalance>();
     public DbSet<StockMove> StockMoves => Set<StockMove>();
     public DbSet<StockCounter> StockCounters => Set<StockCounter>();
+    public DbSet<StockCount> StockCounts => Set<StockCount>();
 
     protected override void ConfigureModel(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());

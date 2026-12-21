@@ -40,19 +40,29 @@ public interface IStockNumbers
 
 public readonly record struct LevelKey(string Item, string Warehouse);
 
-public readonly record struct BalanceKey(string Item, string Warehouse, string Location);
+/// <param name="Lot">The batch code or serial number; empty for an item that is not tracked.</param>
+public readonly record struct BalanceKey(string Item, string Warehouse, string Location, string Lot = "");
 
-/// <summary>The levels, balances and moves a posting changes. Rows are made before the transaction, then locked and loaded inside it.</summary>
+/// <summary>
+/// The levels, balances and moves a posting changes. Levels are made before the transaction, then locked and loaded inside
+/// it; a level's lock is also what keeps two postings of an item in a warehouse from touching its balances (locations,
+/// batches, serial numbers) together, so balances are read, and made when they are new, once the level is locked.
+/// </summary>
 public interface IStockStore
 {
-    /// <summary>Makes the rows that do not exist yet. Before the transaction.</summary>
-    Task EnsureAsync(string companyCode, IEnumerable<LevelKey> levels, IEnumerable<BalanceKey> balances, CancellationToken ct);
+    /// <summary>Makes the levels that do not exist yet. Before the transaction.</summary>
+    Task EnsureAsync(string companyCode, IEnumerable<LevelKey> levels, CancellationToken ct);
 
-    /// <summary>Locks the rows in a fixed order (so two postings never wait for each other in turn) and loads them. Inside the transaction.</summary>
-    Task LoadAsync(string companyCode, IEnumerable<LevelKey> levels, IEnumerable<BalanceKey> balances, CancellationToken ct);
+    /// <summary>Locks the levels in a fixed order (so two postings never wait for each other in turn) and loads them. Inside the transaction.</summary>
+    Task LoadAsync(string companyCode, IEnumerable<LevelKey> levels, CancellationToken ct);
 
     Core.StockAggregate.StockLevel Level(LevelKey key);
-    Core.StockAggregate.StockBalance Balance(BalanceKey key);
+
+    /// <summary>The balance of a key (the item's level must be loaded): read, or made new and tracked.</summary>
+    Task<Core.StockAggregate.StockBalance> BalanceAsync(string companyCode, BalanceKey key, CancellationToken ct);
+
+    /// <summary>The batches and serial numbers holding stock at a location, as this posting sees them.</summary>
+    Task<IReadOnlyList<Core.StockAggregate.StockBalance>> LotsAtAsync(string companyCode, string item, string warehouse, string location, CancellationToken ct);
     void Add(Core.StockAggregate.StockMove move);
 
     /// <summary>The moves added since this store was made: what the posting being saved wrote.</summary>

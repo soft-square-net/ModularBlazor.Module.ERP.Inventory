@@ -272,6 +272,11 @@
       columns.Add(new() { Key = "quantity", Title = L["Quantity"], Type = DocumentColumnType.Number, Decimals = 4, Required = true });
       if (_kind is StockKind.Receipt or StockKind.Adjustment)
         columns.Add(new() { Key = "cost", Title = L["Cost of one unit"], Type = DocumentColumnType.Number, Decimals = 6, Required = _kind == StockKind.Receipt });
+      // For items tracked by batch or serial number; left empty for the others.
+      columns.Add(new() { Key = "batch", Title = L["Batch"], Type = DocumentColumnType.Text });
+      if (_kind is StockKind.Receipt or StockKind.Adjustment)
+        columns.Add(new() { Key = "expiry", Title = L["Expiry date (yyyy-mm-dd)"], Type = DocumentColumnType.Text });
+      columns.Add(new() { Key = "serials", Title = L["Serial numbers"], Type = DocumentColumnType.Text });
       return columns;
     }
   }
@@ -303,14 +308,14 @@
     StateHasChanged();
   }
 
-  /// <summary>The stocked items without batch or serial numbers: what a document of this slice can move.</summary>
+  /// <summary>The stocked items, tracked or not.</summary>
   private async Task<List<ItemDto>> LoadItemsAsync()
   {
     var all = new List<ItemDto>();
     for (var page = 1; page <= MaxItemPages; page++)
     {
       var found = await Api.ListItemsAsync(null, true, page, ItemPageSize);
-      all.AddRange(found.Items.Where(i => i.Tracking == "None"));
+      all.AddRange(found.Items);
       if (page * ItemPageSize >= found.Total) break;
     }
     return all;
@@ -390,7 +395,10 @@
       .With("location", l.LocationCode)
       .With("toLocation", l.ToLocationCode)
       .With("quantity", l.Quantity.ToString("0.####", CultureInfo.InvariantCulture))
-      .With("cost", l.UnitCost?.ToString("0.######", CultureInfo.InvariantCulture));
+      .With("cost", l.UnitCost?.ToString("0.######", CultureInfo.InvariantCulture))
+      .With("batch", l.Batch)
+      .With("expiry", l.Expiry?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
+      .With("serials", l.Serials?.Replace("\n", ", "));
 
   private static List<StockLineInput> ToInput(IEnumerable<DocumentLine> rows) =>
   [
@@ -400,9 +408,17 @@
       Location = r.Text("location"),
       ToLocation = r.Text("toLocation").Length == 0 ? null : r.Text("toLocation"),
       Quantity = r.Decimal("quantity"),
-      UnitCost = r.Decimal("cost")
+      UnitCost = r.Decimal("cost"),
+      Batch = r.Text("batch").Length == 0 ? null : r.Text("batch"),
+      Expiry = ExpiryOf(r.Text("expiry")),
+      Serials = r.Text("serials").Length == 0 ? null : r.Text("serials")
     })
   ];
+
+  private static DateOnly? ExpiryOf(string text) =>
+    text.Length == 0 ? null
+    : DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date
+    : throw new InvalidOperationException($"An expiry date is written year-month-day, like 2027-06-30 ('{text}').");
 
   private void Close() => (_open, _doc) = (false, null);
 

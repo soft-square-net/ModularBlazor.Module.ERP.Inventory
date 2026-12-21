@@ -1,0 +1,164 @@
+@page "/erp-inventory/expiry"
+@inherits InventoryPageBase
+@using System.Globalization
+@using System.Net.Http.Json
+
+@* The batches that hold stock, soonest expiry first, so what is going off can be sold, moved or written off. A plain table:
+   MudTail has no component for a report list like this. *@
+
+<PageHeader Title="@L["Batches by expiry"]" />
+
+<div class="mud-container iv-page">
+  <header class="iv-header">
+    <label class="iv-field">@L["Company"]
+      <select id="iv-company" class="mud-input-slot" value="@_company" @onchange="ChooseCompanyAsync" disabled="@Busy">
+        @foreach (var c in _companies)
+        {
+          <option value="@c.Code">@($"{c.Code} - {Name(c.NameEn, c.NameAr)}")</option>
+        }
+      </select>
+    </label>
+    @if (_company.Length > 0)
+    {
+      <label class="iv-field">@L["Warehouse"]
+        <select id="iv-warehouse" class="mud-input-slot" value="@_warehouse" @onchange="WarehouseAsync" disabled="@Busy">
+          <option value="">@L["All warehouses"]</option>
+          @foreach (var w in _warehouses)
+          {
+            <option value="@w.Code">@($"{w.Code} - {Name(w.NameEn, w.NameAr)}")</option>
+          }
+        </select>
+      </label>
+      <label class="iv-field">@L["Expires"]
+        <select id="iv-within" class="mud-input-slot" value="@_within" @onchange="WithinAsync" disabled="@Busy">
+          <option value="">@L["Any time"]</option>
+          <option value="30">@L["Within 30 days (and expired)"]</option>
+          <option value="60">@L["Within 60 days (and expired)"]</option>
+          <option value="90">@L["Within 90 days (and expired)"]</option>
+          <option value="0">@L["Already expired"]</option>
+        </select>
+      </label>
+    }
+  </header>
+
+  @if (Error is not null)
+  {
+    <p class="mud-typography mud-typography-body2 iv-error" role="alert">@Error</p>
+  }
+
+  @if (_loaded && _companies.Count == 0)
+  {
+    <p class="mud-typography mud-typography-body2">@L["Add a company in Master data first."]</p>
+  }
+
+  @if (_loaded && _company.Length > 0)
+  {
+    <section class="mud-paper mud-elevation-1 iv-card">
+      @if (_items.Count == 0)
+      {
+        <p class="mud-typography mud-typography-body1">@L["No batches with an expiry date are in stock."]</p>
+      }
+      else
+      {
+        <table class="iv-table">
+          <thead><tr><th>@L["Expiry date"]</th><th>@L["Days left"]</th><th>@L["Item"]</th><th>@L["Batch"]</th><th>@L["Warehouse"]</th><th>@L["Location"]</th><th>@L["Quantity"]</th></tr></thead>
+          <tbody>
+            @foreach (var b in _items)
+            {
+              <tr data-batch="@b.Batch" class="@(b.DaysLeft < 0 ? "iv-inactive" : "")">
+                <td><bdi dir="ltr">@b.Expiry.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</bdi></td>
+                <td>@(b.DaysLeft < 0 ? L["Expired"] : b.DaysLeft.ToString(CultureInfo.InvariantCulture))</td>
+                <td><bdi dir="ltr">@b.ItemCode</bdi> · @Name(b.ItemNameEn, b.ItemNameAr)</td>
+                <td><bdi dir="ltr">@b.Batch</bdi></td>
+                <td><bdi dir="ltr">@b.WarehouseCode</bdi></td>
+                <td><bdi dir="ltr">@b.LocationCode</bdi></td>
+                <td><bdi dir="ltr">@b.Quantity.ToString("0.####", CultureInfo.InvariantCulture)</bdi></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+        @if (_total > PageSize)
+        {
+          <div class="iv-pager">
+            <button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-small" disabled="@(Busy || _skip == 0)" @onclick="() => PageAsync(-PageSize)">@L["Previous"]</button>
+            <span class="iv-muted"><bdi dir="ltr">@(_skip + 1)-@(_skip + _items.Count) / @_total</bdi></span>
+            <button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-small" disabled="@(Busy || _skip + PageSize >= _total)" @onclick="() => PageAsync(PageSize)">@L["Next"]</button>
+          </div>
+        }
+      }
+    </section>
+  }
+</div>
+
+@code {
+  private sealed record Company(string Code, string NameEn, string NameAr);
+
+  private const int PageSize = 20;
+
+  private List<Company> _companies = [];
+  private List<WarehouseDto> _warehouses = [];
+  private string _company = "";
+  private string _warehouse = "";
+  private string _within = "";
+  private bool _loaded;
+  private List<ExpiringBatchDto> _items = [];
+  private int _total;
+  private int _skip;
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (!firstRender) return;
+    await RunAsync(async () =>
+    {
+      _companies = await HttpClients.CreateClient(HttpClientNames.WebApi).GetFromJsonAsync<List<Company>>("api/erp-masterdata/companies") ?? [];
+      _company = _companies.FirstOrDefault()?.Code ?? "";
+    });
+    await LoadAsync();
+  }
+
+  private async Task LoadAsync()
+  {
+    if (_company.Length > 0)
+    {
+      await RunAsync(async () =>
+      {
+        _warehouses = [.. await Api.ListWarehousesAsync(_company)];
+        await ListAsync();
+      });
+    }
+    _loaded = true;
+    StateHasChanged();
+  }
+
+  private async Task ListAsync()
+  {
+    int? within = int.TryParse(_within, CultureInfo.InvariantCulture, out var days) ? days : null;
+    var page = await Api.ListExpiringBatchesAsync(_company, _warehouse.Length == 0 ? null : _warehouse, within, _skip, PageSize);
+    (_items, _total) = ([.. page.Items], page.Total);
+  }
+
+  private async Task ChooseCompanyAsync(ChangeEventArgs e)
+  {
+    _company = e.Value?.ToString() ?? "";
+    (_warehouse, _within, _skip, _items, _total) = ("", "", 0, [], 0);
+    await LoadAsync();
+  }
+
+  private Task WarehouseAsync(ChangeEventArgs e)
+  {
+    (_warehouse, _skip) = (e.Value?.ToString() ?? "", 0);
+    return RunAsync(ListAsync);
+  }
+
+  private Task WithinAsync(ChangeEventArgs e)
+  {
+    (_within, _skip) = (e.Value?.ToString() ?? "", 0);
+    return RunAsync(ListAsync);
+  }
+
+  private Task PageAsync(int by)
+  {
+    _skip = Math.Max(0, _skip + by);
+    return RunAsync(ListAsync);
+  }
+}

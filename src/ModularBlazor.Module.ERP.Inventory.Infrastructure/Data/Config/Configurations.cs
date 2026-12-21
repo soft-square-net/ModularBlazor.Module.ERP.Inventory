@@ -110,6 +110,8 @@ public sealed class StockDocumentConfiguration : IEntityTypeConfiguration<StockD
             line.Property(l => l.ToLocationCode).HasMaxLength(Rules.CodeMaxLength);
             line.Property(l => l.Quantity).HasPrecision(19, 4);
             line.Property(l => l.UnitCost).HasPrecision(19, 6);
+            line.Property(l => l.BatchCode).HasMaxLength(Rules.LotMaxLength);
+            line.Property(l => l.Serials).HasMaxLength(Rules.SerialsMaxLength);
             line.Property(l => l.PostedValue).HasPrecision(19, 4);
         });
         document.Navigation(d => d.Lines).UsePropertyAccessMode(PropertyAccessMode.Field);
@@ -132,6 +134,17 @@ public sealed class StockLevelConfiguration : IEntityTypeConfiguration<StockLeve
     }
 }
 
+/// <summary>
+/// Oracle reads an empty string as null, so "no batch or serial number" is stored as a star (which a batch code or serial
+/// number can never be) and read back as empty. Every engine stores the same.
+/// </summary>
+internal static class Lots
+{
+    public const string None = "*";
+    public static readonly System.Linq.Expressions.Expression<Func<string, string>> ToColumn = lot => lot == "" ? None : lot;
+    public static readonly System.Linq.Expressions.Expression<Func<string, string>> FromColumn = column => column == None ? "" : column;
+}
+
 public sealed class StockBalanceConfiguration : IEntityTypeConfiguration<StockBalance>
 {
     public void Configure(EntityTypeBuilder<StockBalance> balance)
@@ -141,9 +154,12 @@ public sealed class StockBalanceConfiguration : IEntityTypeConfiguration<StockBa
         balance.Property(b => b.ItemCode).HasMaxLength(ItemCopy.CodeMaxLength);
         balance.Property(b => b.WarehouseCode).HasMaxLength(Rules.CodeMaxLength);
         balance.Property(b => b.LocationCode).HasMaxLength(Rules.CodeMaxLength);
+        balance.Property(b => b.Lot).HasMaxLength(Rules.LotMaxLength).HasConversion(Lots.ToColumn, Lots.FromColumn).HasDefaultValue("");
+        balance.Property(b => b.UnitCost).HasPrecision(19, 6);
         balance.Property(b => b.Quantity).HasPrecision(19, 4);
         balance.Property(b => b.Version).IsConcurrencyToken();
-        balance.HasIndex(b => new { b.TenantId, b.CompanyCode, b.ItemCode, b.WarehouseCode, b.LocationCode }).IsUnique();
+        balance.HasIndex(b => new { b.TenantId, b.CompanyCode, b.ItemCode, b.WarehouseCode, b.LocationCode, b.Lot }).IsUnique();
+        balance.HasIndex(b => new { b.TenantId, b.CompanyCode, b.ItemCode, b.Lot });
     }
 }
 
@@ -158,11 +174,45 @@ public sealed class StockMoveConfiguration : IEntityTypeConfiguration<StockMove>
         move.Property(m => m.ItemCode).HasMaxLength(ItemCopy.CodeMaxLength);
         move.Property(m => m.WarehouseCode).HasMaxLength(Rules.CodeMaxLength);
         move.Property(m => m.LocationCode).HasMaxLength(Rules.CodeMaxLength);
+        move.Property(m => m.Lot).HasMaxLength(Rules.LotMaxLength).HasConversion(Lots.ToColumn, Lots.FromColumn).HasDefaultValue("");
         move.Property(m => m.Quantity).HasPrecision(19, 4);
         move.Property(m => m.Value).HasPrecision(19, 4);
         move.Property(m => m.UnitCost).HasPrecision(19, 6);
         move.HasIndex(m => new { m.TenantId, m.CompanyCode, m.ItemCode, m.WarehouseCode, m.Date });
         move.HasIndex(m => new { m.TenantId, m.CompanyCode, m.DocumentId });
+    }
+}
+
+public sealed class StockCountConfiguration : IEntityTypeConfiguration<StockCount>
+{
+    public void Configure(EntityTypeBuilder<StockCount> count)
+    {
+        count.ToTable("stock_counts");
+        count.Property(c => c.CompanyCode).HasMaxLength(Rules.CompanyCodeMaxLength);
+        count.Property(c => c.Number).HasMaxLength(StockDocument.NumberMaxLength);
+        count.Property(c => c.WarehouseCode).HasMaxLength(Rules.CodeMaxLength);
+        count.Property(c => c.LocationCode).HasMaxLength(Rules.CodeMaxLength);
+        count.Property(c => c.Status).HasConversion<string>().HasMaxLength(10);
+        count.Property(c => c.Notes).HasMaxLength(StockCount.NotesMaxLength);
+        count.Property(c => c.StartedBy).HasMaxLength(StockDocument.UserMaxLength);
+        count.Property(c => c.AdjustmentNumber).HasMaxLength(StockDocument.NumberMaxLength);
+        count.Property(c => c.Version).IsConcurrencyToken();
+        count.Ignore(c => c.Differences);
+        count.HasIndex(c => new { c.TenantId, c.CompanyCode, c.Number }).IsUnique();
+        count.HasIndex(c => new { c.TenantId, c.CompanyCode, c.StartedAt });
+        count.OwnsMany(c => c.Lines, line =>
+        {
+            line.ToTable("stock_count_lines");
+            line.WithOwner().HasForeignKey("StockCountId");
+            line.HasKey(l => l.Id);
+            line.Property(l => l.ItemCode).HasMaxLength(ItemCopy.CodeMaxLength);
+            line.Property(l => l.LocationCode).HasMaxLength(Rules.CodeMaxLength);
+            line.Property(l => l.Lot).HasMaxLength(Rules.LotMaxLength).HasConversion(Lots.ToColumn, Lots.FromColumn);
+            line.Property(l => l.Expected).HasPrecision(19, 4);
+            line.Property(l => l.Counted).HasPrecision(19, 4);
+            line.Ignore(l => l.Difference);
+        });
+        count.Navigation(c => c.Lines).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }
 

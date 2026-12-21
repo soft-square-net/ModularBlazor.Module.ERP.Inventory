@@ -1,3 +1,4 @@
+using soft.square.net.WebApi.SharedKernel;
 using Ardalis.Result;
 using soft.square.net.WebApi.Contracts.Messaging;
 using soft.square.net.WebApi.Contracts.Security;
@@ -15,7 +16,7 @@ using ModularBlazor.Module.ERP.Inventory.UseCases.Stock;
 namespace ModularBlazor.Module.ERP.Inventory.IntegrationTests.Data;
 
 /// <summary>Stock documents as the handlers run them, on PostgreSQL. Each test uses a tenant of its own.</summary>
-public sealed class StockTests(PostgreSqlDatabase database) : IClassFixture<PostgreSqlDatabase>
+public sealed partial class StockTests(PostgreSqlDatabase database) : IClassFixture<PostgreSqlDatabase>
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private static readonly DateOnly Day = new(2027, 3, 15);
@@ -27,6 +28,7 @@ public sealed class StockTests(PostgreSqlDatabase database) : IClassFixture<Post
         context.Add(ItemCopy.Create("PEN", "Pen", "قلم", "PCS", true, Tracking.None, null, true, 1));
         context.Add(ItemCopy.Create("INK", "Ink", "حبر", "PCS", true, Tracking.None, null, true, 1));
         context.Add(ItemCopy.Create("SN1", "Laptop", "حاسوب", "PCS", true, Tracking.Serial, null, true, 1));
+        context.Add(ItemCopy.Create("MLK", "Milk", "حليب", "PCS", true, Tracking.Batch, null, true, 1));
         context.Add(ItemCopy.Create("SVC", "Service", "خدمة", "HOUR", false, Tracking.None, null, true, 1));
         var main = Warehouse.Create("HQ", "W1", "Main", null);
         main.AddLocation("A1", "Rack A1", null);
@@ -42,7 +44,7 @@ public sealed class StockTests(PostgreSqlDatabase database) : IClassFixture<Post
         private readonly IStockStore _store = new StockStore(context);
         public List<(string Type, object Data)> Published => _events.Published;
 
-        public StockPoster Poster => new(new EfRepository<ItemCopy>(context), new EfRepository<Warehouse>(context), _store);
+        public StockPoster Poster => new(new EfRepository<ItemCopy>(context), new EfRepository<Warehouse>(context), new EfRepository<StockBalance>(context), _store);
 
         public CreateStockDocumentHandler Create => new(new EfRepository<StockDocument>(context),
             new CompanyDirectory(new EfRepository<CompanyCopy>(context), new NoCompanies()), Poster, new Caller(user));
@@ -339,6 +341,227 @@ public sealed class StockTests(PostgreSqlDatabase database) : IClassFixture<Post
 
         var moves = await new ListStockMovesHandler(new EfRepository<StockMove>(context)).Handle(new ListStockMovesQuery("HQ", null, "PEN", 0, 20), Ct);
         moves.Value.Items.Select(m => m.Quantity).ShouldBe([-2m, 5m]);
+    }
+
+    // ---- batches, expiry dates and serial numbers ----
+
+    private static readonly DateOnly Soon = new(2027, 4, 1);
+    private static readonly DateOnly Later = new(2027, 6, 1);
+
+    private static StockLineInput Lot(string item, string location, decimal quantity, decimal? cost = null, string? batch = null, DateOnly? expiry = null,
+        string? serials = null, string? to = null) => new(item, location, to, quantity, cost, batch, expiry, serials);
+
+    private async Task<List<StockBalance>> RowsAsync(string tenant, string item, string warehouse = "W1")
+    {
+        await using var context = database.For(tenant);
+        return [.. (await new EfRepository<StockBalance>(context).ListAsync(new StockBalancesSpec("HQ", warehouse, item), Ct)).Where(b => b.Quantity != 0)];
+    }
+
+    /// <summary>A document that saves as a draft and is refused when it posts.</summary>
+    private async Task<Result<StockDocumentDto>> PostRefusedAsync(string tenant, StockKind kind, string warehouse, string? to, params StockLineInput[] lines) =>
+        await MakeAsync(tenant, kind, warehouse, to, lines);
+
+    private async Task StockMilkAsync(string tenant)
+    {
+        await SeedAsync(tenant);
+        (await MakeAsync(tenant, StockKind.Receipt, "W1", null, Lot("MLK", "MAIN", 10, 2m, "B-LATE", Later), Lot("MLK", "MAIN", 5, 4m, "B-SOON", Soon)))
+            .IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task ABatchReceiptKeepsEachBatchWithItsExpiryDateAndOneAverageCost()
+    {
+        await StockMilkAsync("b-rcv");
+
+        var rows = await RowsAsync("b-rcv", "MLK");
+        rows.Select(b => (b.Lot, b.ExpiryDate, b.Quantity)).ShouldBe([("B-SOON", (DateOnly?)Soon, 5m), ("B-LATE", (DateOnly?)Later, 10m)]);
+        var level = await LevelAsync("b-rcv", "MLK");
+        (level.Quantity, level.Value).ShouldBe((15m, 40m));
+
+        await using var context = database.For("b-rcv");
+        var moves = await new EfRepository<StockMove>(context).ListAsync(new StockMovesSpec("HQ", null, "MLK", 0, 10), Ct);
+        moves.Select(m => (m.Lot, m.ExpiryDate)).ShouldBe([("B-SOON", (DateOnly?)Soon), ("B-LATE", (DateOnly?)Later)], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task AnIssueWithoutABatchTakesTheOneThatExpiresFirstAndThenTheNext()
+    {
+        await StockMilkAsync("b-fefo");
+
+        var issued = await MakeAsync("b-fefo", StockKind.Issue, "W1", null, Lot("MLK", "MAIN", 7));
+
+        issued.IsSuccess.ShouldBeTrue(string.Join("; ", issued.Errors));
+        var rows = await RowsAsync("b-fefo", "MLK");
+        rows.Select(b => (b.Lot, b.Quantity)).ShouldBe([("B-LATE", 8m)]);
+        issued.Value.Lines.Single().Value.ShouldBe(18.6667m); // 7 of 15 at the average 2.666667 (40 / 15)
+        await using var context = database.For("b-fefo");
+        var moves = await new EfRepository<StockMove>(context).ListAsync(new DocumentMovesSpec("HQ", issued.Value.Id), Ct);
+        moves.Select(m => (m.Lot, m.Quantity)).ShouldBe([("B-SOON", -5m), ("B-LATE", -2m)]);
+        moves.Sum(m => m.Value).ShouldBe(-18.6667m);
+    }
+
+    [Fact]
+    public async Task ABatchNamedOnTheIssueIsTheOneTaken()
+    {
+        await StockMilkAsync("b-named");
+
+        (await MakeAsync("b-named", StockKind.Issue, "W1", null, Lot("MLK", "MAIN", 3, batch: "B-LATE"))).IsSuccess.ShouldBeTrue();
+
+        (await RowsAsync("b-named", "MLK")).Select(b => (b.Lot, b.Quantity)).ShouldBe([("B-SOON", 5m), ("B-LATE", 7m)], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task ExpiredStockIsNeverPickedAndOnlyAnAdjustmentTakesItOut()
+    {
+        await StockMilkAsync("b-exp");
+        await using (var context = database.For("b-exp"))
+        {
+            // Posting after the soon batch has expired.
+            var late = new DateOnly(2027, 4, 20);
+            var draft = (await new Stock(context).Create.Handle(new CreateStockDocumentCommand("HQ", StockKind.Issue, "W1", null, late, null, null, [Lot("MLK", "MAIN", 12)]), Ct)).Value;
+            var refused = await new Stock(context).Post.Handle(new PostStockDocumentCommand("HQ", draft.Id, draft.Version), Ct);
+            refused.IsSuccess.ShouldBeFalse();
+            refused.Errors.Single().ShouldContain("5 is expired");
+        }
+        await using (var context = database.For("b-exp"))
+        {
+            var late = new DateOnly(2027, 4, 20);
+            var named = (await new Stock(context).Create.Handle(new CreateStockDocumentCommand("HQ", StockKind.Issue, "W1", null, late, null, null,
+                [Lot("MLK", "MAIN", 2, batch: "B-SOON")]), Ct)).Value;
+            var refused = await new Stock(context).Post.Handle(new PostStockDocumentCommand("HQ", named.Id, named.Version), Ct);
+            refused.IsSuccess.ShouldBeFalse();
+            refused.Errors.Single().ShouldContain("expired");
+
+            var writeOff = (await new Stock(context).Create.Handle(new CreateStockDocumentCommand("HQ", StockKind.Adjustment, "W1", null, late, null, null,
+                [Lot("MLK", "MAIN", -5, batch: "B-SOON")]), Ct)).Value;
+            (await new Stock(context).Post.Handle(new PostStockDocumentCommand("HQ", writeOff.Id, writeOff.Version), Ct)).IsSuccess.ShouldBeTrue();
+        }
+
+        (await RowsAsync("b-exp", "MLK")).Select(b => b.Lot).ShouldBe(["B-LATE"]);
+    }
+
+    [Fact]
+    public async Task ABatchNeedsACodeAndKeepsOneExpiryDateAndAnUntrackedItemTakesNone()
+    {
+        await StockMilkAsync("b-bad");
+
+        var noBatch = await DraftAsync("b-bad", StockKind.Receipt, "W1", null, Lot("MLK", "MAIN", 1, 1m));
+        noBatch.Errors.Single().ShouldContain("enter the batch");
+
+        var otherDate = await DraftAsync("b-bad", StockKind.Receipt, "W1", null, Lot("MLK", "A1", 1, 1m, "B-LATE", Soon));
+        otherDate.Errors.Single().ShouldContain("use the same expiry date");
+
+        var pen = await DraftAsync("b-bad", StockKind.Receipt, "W1", null, Lot("PEN", "MAIN", 1, 1m, "B1"));
+        pen.Errors.Single().ShouldContain("not tracked");
+
+        var past = await DraftAsync("b-bad", StockKind.Receipt, "W1", null, Lot("MLK", "MAIN", 1, 1m, "B-OLD", new DateOnly(2027, 1, 1)));
+        past.Errors.Single().ShouldContain("before the document's date");
+    }
+
+    [Fact]
+    public async Task ATransferCarriesTheBatchAndItsExpiryToTheOtherWarehouse()
+    {
+        await StockMilkAsync("b-trf");
+
+        (await MakeAsync("b-trf", StockKind.Transfer, "W1", "W2", Lot("MLK", "MAIN", 6, to: "MAIN"))).IsSuccess.ShouldBeTrue();
+
+        (await RowsAsync("b-trf", "MLK", "W2")).Select(b => (b.Lot, b.ExpiryDate, b.Quantity)).ShouldBe([("B-SOON", (DateOnly?)Soon, 5m), ("B-LATE", (DateOnly?)Later, 1m)], ignoreOrder: true);
+        (await RowsAsync("b-trf", "MLK", "W1")).Select(b => (b.Lot, b.Quantity)).ShouldBe([("B-LATE", 9m)]);
+        (await LevelAsync("b-trf", "MLK", "W2")).Value.ShouldBe(16m + 0m, "6 of 15 at 2.666667 each is worth 16");
+    }
+
+    [Fact]
+    public async Task ReversingABatchIssuePutsEachBatchBack()
+    {
+        await StockMilkAsync("b-rev");
+        var issued = (await MakeAsync("b-rev", StockKind.Issue, "W1", null, Lot("MLK", "MAIN", 7))).Value;
+
+        await using (var context = database.For("b-rev"))
+            (await new Stock(context).Reverse.Handle(new ReverseStockDocumentCommand("HQ", issued.Id, issued.Version, Day), Ct)).IsSuccess.ShouldBeTrue();
+
+        (await RowsAsync("b-rev", "MLK")).Select(b => (b.Lot, b.ExpiryDate, b.Quantity)).ShouldBe([("B-SOON", (DateOnly?)Soon, 5m), ("B-LATE", (DateOnly?)Later, 10m)]);
+        (await LevelAsync("b-rev", "MLK")).Value.ShouldBe(40m);
+    }
+
+    [Fact]
+    public async Task SerialNumbersComeInOneEachAtTheirCostAndCannotComeInTwice()
+    {
+        await SeedAsync("s-rcv");
+
+        var posted = await MakeAsync("s-rcv", StockKind.Receipt, "W1", null, Lot("SN1", "MAIN", 3, 100m, serials: "a1, a2\nA3"));
+
+        posted.IsSuccess.ShouldBeTrue(string.Join("; ", posted.Errors));
+        posted.Value.Lines.Single().Value.ShouldBe(300m);
+        (await RowsAsync("s-rcv", "SN1")).Select(b => (b.Lot, b.Quantity, b.UnitCost)).ShouldBe([("A1", 1m, (decimal?)100m), ("A2", 1m, (decimal?)100m), ("A3", 1m, (decimal?)100m)]);
+
+        var again = await DraftAsync("s-rcv", StockKind.Receipt, "W1", null, Lot("SN1", "A1", 1, 90m, serials: "A2"));
+        again.Errors.Single().ShouldContain("already in stock");
+
+        (await Should.ThrowAsync<DomainException>(() => DraftAsync("s-rcv", StockKind.Receipt, "W1", null, Lot("SN1", "MAIN", 2, 1m, serials: "X1"))))
+            .Message.ShouldContain("serial numbers for a quantity of 2");
+        (await Should.ThrowAsync<DomainException>(() => DraftAsync("s-rcv", StockKind.Receipt, "W1", null, Lot("SN1", "MAIN", 2, 1m, serials: "X1 x1"))))
+            .Message.ShouldContain("listed twice");
+    }
+
+    [Fact]
+    public async Task ASerialNumberIsIssuedAtTheCostItCameInAtAndTheOldestGoFirst()
+    {
+        await SeedAsync("s-iss");
+        await MakeAsync("s-iss", StockKind.Receipt, "W1", null, Lot("SN1", "MAIN", 2, 100m, serials: "S1 S2"));
+        await MakeAsync("s-iss", StockKind.Receipt, "W1", null, Lot("SN1", "MAIN", 1, 160m, serials: "S3"));
+
+        var oldest = await MakeAsync("s-iss", StockKind.Issue, "W1", null, Lot("SN1", "MAIN", 1));
+        oldest.Value.Lines.Single().Value.ShouldBe(100m);
+        var named = await MakeAsync("s-iss", StockKind.Issue, "W1", null, Lot("SN1", "MAIN", 1, serials: "s3"));
+        named.Value.Lines.Single().Value.ShouldBe(160m);
+
+        (await RowsAsync("s-iss", "SN1")).Select(b => b.Lot).ShouldBe(["S2"]);
+        (await LevelAsync("s-iss", "SN1")).Value.ShouldBe(100m);
+
+        var missing = await PostRefusedAsync("s-iss", StockKind.Issue, "W1", null, Lot("SN1", "MAIN", 1, serials: "S1"));
+        missing.Errors.Single().ShouldContain("S1 of SN1 is not at MAIN");
+        var tooMany = await PostRefusedAsync("s-iss", StockKind.Issue, "W1", null, Lot("SN1", "MAIN", 2));
+        tooMany.Errors.Single().ShouldContain("not enough");
+    }
+
+    [Fact]
+    public async Task ASerialNumberTravelsWithItsCostAndComesBackWhenReversed()
+    {
+        await SeedAsync("s-trf");
+        await MakeAsync("s-trf", StockKind.Receipt, "W1", null, Lot("SN1", "MAIN", 2, 100m, serials: "S1 S2"));
+
+        var moved = (await MakeAsync("s-trf", StockKind.Transfer, "W1", "W2", Lot("SN1", "MAIN", 1, serials: "S2", to: "MAIN"))).Value;
+
+        (await RowsAsync("s-trf", "SN1", "W2")).Select(b => (b.Lot, b.UnitCost)).ShouldBe([("S2", (decimal?)100m)]);
+        (await RowsAsync("s-trf", "SN1", "W1")).Select(b => b.Lot).ShouldBe(["S1"]);
+
+        await using (var context = database.For("s-trf"))
+            (await new Stock(context).Reverse.Handle(new ReverseStockDocumentCommand("HQ", moved.Id, moved.Version, Day), Ct)).IsSuccess.ShouldBeTrue();
+
+        (await RowsAsync("s-trf", "SN1", "W1")).Select(b => b.Lot).ShouldBe(["S1", "S2"], ignoreOrder: true);
+        (await RowsAsync("s-trf", "SN1", "W2")).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task TheExpiryReportListsBatchesWithStockSoonestFirstWithinTheDaysAsked()
+    {
+        await StockMilkAsync("b-rep");
+        await MakeAsync("b-rep", StockKind.Receipt, "W2", null, Lot("MLK", "MAIN", 4, 3m, "B-W2", new DateOnly(2027, 3, 20)));
+        var today = new DateOnly(2027, 3, 18);
+
+        await using var context = database.For("b-rep");
+        var handler = new ListExpiringBatchesHandler(new EfRepository<StockBalance>(context), new EfRepository<ItemCopy>(context));
+
+        var all = (await handler.Handle(new ListExpiringBatchesQuery("HQ", null, null, today, 0, 20), Ct)).Value;
+        all.Items.Select(b => (b.Batch, b.DaysLeft)).ShouldBe([("B-W2", 2), ("B-SOON", 14), ("B-LATE", 75)]);
+        all.Items[0].ItemNameEn.ShouldBe("Milk");
+
+        var month = (await handler.Handle(new ListExpiringBatchesQuery("HQ", null, 30, today, 0, 20), Ct)).Value;
+        month.Total.ShouldBe(2);
+        month.Items.Select(b => b.Batch).ShouldBe(["B-W2", "B-SOON"]);
+
+        var one = (await handler.Handle(new ListExpiringBatchesQuery("HQ", "W1", null, today, 0, 20), Ct)).Value;
+        one.Items.Select(b => b.Batch).ShouldBe(["B-SOON", "B-LATE"]);
     }
 
     // ---- Finance: the posting requests and the answers ----
