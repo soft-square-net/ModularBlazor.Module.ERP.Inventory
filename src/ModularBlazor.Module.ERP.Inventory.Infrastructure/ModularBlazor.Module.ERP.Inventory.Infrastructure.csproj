@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Sdk Name="soft.square.net.ModularBlazor.Module.Sdk" />
+
+  <!--
+    Infrastructure: the tenant DbContext (Data/InventoryDbContext.cs), the entity mappings (Data/Config) and the
+    migrations, one set per engine (Data/Migrations/<Provider>). References Core, and UseCases for the calls out it implements.
+    The Module SDK compiles it against WebApi.Data (EF Core, TenantDbContext, repositories), provided by the host, and
+    makes it loadable on its own (EnableDynamicLoading), which dotnet-ef needs to add migrations to this project.
+    It is not the entry assembly: ModularBlazor.Module.ERP.Inventory.Web is.
+  -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\ModularBlazor.Module.ERP.Inventory.Core\ModularBlazor.Module.ERP.Inventory.Core.csproj" />
+    <ProjectReference Include="..\ModularBlazor.Module.ERP.Inventory.UseCases\ModularBlazor.Module.ERP.Inventory.UseCases.csproj" />
+  </ItemGroup>
+
+</Project>

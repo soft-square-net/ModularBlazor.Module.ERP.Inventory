@@ -1,0 +1,250 @@
+@page "/erp-inventory"
+@inherits InventoryPageBase
+@using System.Net.Http.Json
+
+@* A company's warehouses and their locations, and the company's stock settings. Plain tables: MudTail has no component for a list inside a list. *@
+
+<PageHeader Title="@L["Warehouses"]" />
+
+<div class="mud-container iv-page">
+  <header class="iv-header">
+    <label class="iv-field">@L["Company"]
+      <select id="iv-company" class="mud-input-slot" value="@_company" @onchange="ChooseCompanyAsync" disabled="@Busy">
+        @foreach (var c in _companies)
+        {
+          <option value="@c.Code">@($"{c.Code} - {Name(c.NameEn, c.NameAr)}")</option>
+        }
+      </select>
+    </label>
+    @if (_company.Length > 0)
+    {
+      <div class="iv-actions">
+        <button type="button" id="iv-new" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" @onclick="OpenNew" disabled="@Busy">@L["New warehouse"]</button>
+      </div>
+    }
+  </header>
+
+  @if (Error is not null)
+  {
+    <p class="mud-typography mud-typography-body2 iv-error" role="alert">@Error</p>
+  }
+
+  @if (_loaded && _companies.Count == 0)
+  {
+    <p class="mud-typography mud-typography-body2">@L["Add a company in Master data first."]</p>
+  }
+
+  @if (_settings is not null)
+  {
+    <section class="mud-paper mud-elevation-1 iv-card">
+      <h2 class="mud-typography mud-typography-h6">@L["Stock settings"]</h2>
+      <label class="iv-field iv-check"><input id="iv-negative" type="checkbox" @bind="_allowNegative" disabled="@Busy" /> @L["Allow an issue to take stock below zero"]</label>
+      <p class="mud-typography mud-typography-caption iv-muted">@L["Off by default: an issue that would take stock below zero is refused."]</p>
+      <div class="iv-row-actions">
+        <button type="button" id="iv-save-settings" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="SaveSettingsAsync" disabled="@Busy">@L["Save settings"]</button>
+      </div>
+    </section>
+  }
+
+  @if (_form is { } f)
+  {
+    <section class="mud-paper mud-elevation-2 iv-card">
+      <h2 class="mud-typography mud-typography-h6">@(f.Version is null ? L["New warehouse"] : L["Warehouse {0}", f.Code])</h2>
+      <form class="iv-form" @onsubmit="SaveWarehouseAsync" @onsubmit:preventDefault>
+        @if (f.Version is null)
+        {
+          <label class="iv-field">@L["Code"]<input id="iv-code" class="mud-input-slot" dir="ltr" required maxlength="20" @bind="f.Code" /></label>
+        }
+        <label class="iv-field">@L["Name in English"]<input id="iv-name-en" class="mud-input-slot" dir="auto" maxlength="200" @bind="f.NameEn" /></label>
+        <label class="iv-field">@L["Name in Arabic"]<input id="iv-name-ar" class="mud-input-slot" dir="auto" maxlength="200" @bind="f.NameAr" /></label>
+        @if (f.Version is not null)
+        {
+          <label class="iv-field iv-check"><input id="iv-active" type="checkbox" @bind="f.IsActive" /> @L["Active"]</label>
+        }
+        <div class="iv-row-actions">
+          <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" disabled="@Busy">@L["Save"]</button>
+          <button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-medium" @onclick="() => _form = null">@L["Cancel"]</button>
+        </div>
+      </form>
+    </section>
+  }
+
+  @if (_location is { } l)
+  {
+    <section class="mud-paper mud-elevation-2 iv-card">
+      <h2 class="mud-typography mud-typography-h6">@(l.IsNew ? L["New location in {0}", l.Warehouse] : L["Location {0}", l.Code])</h2>
+      <form class="iv-form" @onsubmit="SaveLocationAsync" @onsubmit:preventDefault>
+        @if (l.IsNew)
+        {
+          <label class="iv-field">@L["Code"]<input id="iv-loc-code" class="mud-input-slot" dir="ltr" required maxlength="20" @bind="l.Code" /></label>
+        }
+        <label class="iv-field">@L["Name in English"]<input id="iv-loc-name-en" class="mud-input-slot" dir="auto" maxlength="200" @bind="l.NameEn" /></label>
+        <label class="iv-field">@L["Name in Arabic"]<input id="iv-loc-name-ar" class="mud-input-slot" dir="auto" maxlength="200" @bind="l.NameAr" /></label>
+        @if (!l.IsNew)
+        {
+          <label class="iv-field iv-check"><input id="iv-loc-active" type="checkbox" @bind="l.IsActive" /> @L["Active"]</label>
+        }
+        <div class="iv-row-actions">
+          <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" disabled="@Busy">@L["Save"]</button>
+          <button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-medium" @onclick="() => _location = null">@L["Cancel"]</button>
+        </div>
+      </form>
+    </section>
+  }
+
+  @foreach (var w in _warehouses)
+  {
+    <section class="mud-paper mud-elevation-1 iv-card" data-warehouse="@w.Code">
+      <h2 class="mud-typography mud-typography-h6 @(w.IsActive ? "" : "iv-inactive")">
+        <bdi dir="ltr">@w.Code</bdi> · @Name(w.NameEn, w.NameAr)@(w.IsActive ? "" : " · " + L["Inactive"])
+      </h2>
+      <div class="iv-row-actions">
+        <button type="button" class="mud-button-root mud-button-outlined mud-button-primary mud-button-small" @onclick="() => OpenEdit(w)" disabled="@Busy">@L["Edit"]</button>
+        <button type="button" class="mud-button-root mud-button-outlined mud-button-primary mud-button-small" @onclick="() => OpenNewLocation(w)" disabled="@Busy">@L["New location"]</button>
+      </div>
+      <table class="iv-table">
+        <thead><tr><th>@L["Code"]</th><th>@L["Name"]</th><th>@L["State"]</th><th></th></tr></thead>
+        <tbody>
+          @foreach (var loc in w.Locations)
+          {
+            <tr data-location="@loc.Code" class="@(loc.IsActive ? "" : "iv-inactive")">
+              <td><bdi dir="ltr">@loc.Code</bdi></td>
+              <td>@Name(loc.NameEn, loc.NameAr)</td>
+              <td>@(loc.IsActive ? L["Active"] : L["Inactive"])</td>
+              <td class="iv-cell-actions">
+                <button type="button" class="mud-button-root mud-button-text mud-button-primary mud-button-small" @onclick="() => OpenEditLocation(w, loc)" disabled="@Busy">@L["Edit"]</button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </section>
+  }
+</div>
+
+@code {
+  private sealed record Company(string Code, string NameEn, string NameAr);
+
+  private sealed class WarehouseForm
+  {
+    public int? Version { get; init; }
+    public string Code { get; set; } = "";
+    public string NameEn { get; set; } = "";
+    public string NameAr { get; set; } = "";
+    public bool IsActive { get; set; } = true;
+  }
+
+  private sealed class LocationForm
+  {
+    public bool IsNew { get; init; }
+    public string Warehouse { get; init; } = "";
+    public int Version { get; init; }
+    public string Code { get; set; } = "";
+    public string NameEn { get; set; } = "";
+    public string NameAr { get; set; } = "";
+    public bool IsActive { get; set; } = true;
+  }
+
+  private List<Company> _companies = [];
+  private List<WarehouseDto> _warehouses = [];
+  private SettingsDto? _settings;
+  private bool _allowNegative;
+  private string _company = "";
+  private bool _loaded;
+  private WarehouseForm? _form;
+  private LocationForm? _location;
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (!firstRender) return;
+    await RunAsync(async () =>
+    {
+      _companies = await HttpClients.CreateClient(HttpClientNames.WebApi).GetFromJsonAsync<List<Company>>("api/erp-masterdata/companies") ?? [];
+      _company = _companies.FirstOrDefault()?.Code ?? "";
+    });
+    _loaded = true;
+    await LoadAsync();
+    StateHasChanged();
+  }
+
+  private async Task ChooseCompanyAsync(ChangeEventArgs e)
+  {
+    _company = e.Value?.ToString() ?? "";
+    _form = null;
+    _location = null;
+    await LoadAsync();
+  }
+
+  private async Task LoadAsync()
+  {
+    if (_company.Length == 0) return;
+    await RunAsync(async () =>
+    {
+      _warehouses = [.. await Api.ListWarehousesAsync(_company)];
+      _settings = await Api.GetSettingsAsync(_company);
+      _allowNegative = _settings.AllowNegativeStock;
+    });
+  }
+
+  private void OpenNew()
+  {
+    _location = null;
+    _form = new WarehouseForm();
+  }
+
+  private void OpenEdit(WarehouseDto w)
+  {
+    _location = null;
+    _form = new WarehouseForm { Version = w.Version, Code = w.Code, NameEn = w.NameEn, NameAr = w.NameAr, IsActive = w.IsActive };
+  }
+
+  private void OpenNewLocation(WarehouseDto w)
+  {
+    _form = null;
+    _location = new LocationForm { IsNew = true, Warehouse = w.Code, Version = w.Version };
+  }
+
+  private void OpenEditLocation(WarehouseDto w, LocationDto l)
+  {
+    _form = null;
+    _location = new LocationForm { Warehouse = w.Code, Version = w.Version, Code = l.Code, NameEn = l.NameEn, NameAr = l.NameAr, IsActive = l.IsActive };
+  }
+
+  private async Task SaveWarehouseAsync()
+  {
+    if (_form is not { } f) return;
+    await RunAsync(async () =>
+    {
+      if (f.Version is int version)
+        await Api.UpdateWarehouseAsync(_company, f.Code, new WarehouseEdit { Version = version, NameEn = f.NameEn, NameAr = f.NameAr, IsActive = f.IsActive });
+      else
+        await Api.CreateWarehouseAsync(_company, new NewWarehouse { Code = f.Code, NameEn = f.NameEn, NameAr = f.NameAr });
+      await MudTail.ToastAsync(L["Saved."], "success");
+      _form = null;
+    }, then: LoadAsync);
+  }
+
+  private async Task SaveLocationAsync()
+  {
+    if (_location is not { } l) return;
+    await RunAsync(async () =>
+    {
+      if (l.IsNew)
+        await Api.AddLocationAsync(_company, l.Warehouse, new NewLocation { Version = l.Version, Code = l.Code, NameEn = l.NameEn, NameAr = l.NameAr });
+      else
+        await Api.UpdateLocationAsync(_company, l.Warehouse, l.Code, new LocationEdit { Version = l.Version, NameEn = l.NameEn, NameAr = l.NameAr, IsActive = l.IsActive });
+      await MudTail.ToastAsync(L["Saved."], "success");
+      _location = null;
+    }, then: LoadAsync);
+  }
+
+  private async Task SaveSettingsAsync()
+  {
+    if (_settings is null) return;
+    await RunAsync(async () =>
+    {
+      await Api.UpdateSettingsAsync(_company, new SettingsEdit { Version = _settings.Version, AllowNegativeStock = _allowNegative });
+      await MudTail.ToastAsync(L["Saved."], "success");
+    }, then: LoadAsync);
+  }
+}

@@ -1,0 +1,28 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using soft.square.net.WebApi.Contracts.Messaging;
+using ModularBlazor.Module.ERP.Inventory.Infrastructure;
+using ModularBlazor.Module.ERP.Inventory.UseCases;
+using ModularBlazor.Module.ERP.Inventory.UseCases.Companies;
+using ModularBlazor.Module.ERP.Inventory.UseCases.Items;
+
+namespace ModularBlazor.Module.ERP.Inventory.Web.Configurations;
+
+public static class ServiceConfigs
+{
+    public static IServiceCollection AddServiceConfigs(this IServiceCollection services, IConfiguration settings)
+    {
+        services.Configure<InventoryOptions>(settings.GetSection("Inventory"));
+        services.AddInfrastructureServices();
+        services.AddScoped<CompanyDirectory>();
+        services.TryAddSingleton(TimeProvider.System);
+
+        // Integration event handlers, by pattern; the same patterns are the manifest's Subscriptions.
+        services.AddIntegrationHandler<CompanyChangedHandler>(InventoryEvents.CompanyChanged);
+        services.AddIntegrationHandler<ItemChangedHandler>(InventoryEvents.ItemChanged);
+
+        services.AddMediatorSourceGen();
+        return services;
+    }
+}

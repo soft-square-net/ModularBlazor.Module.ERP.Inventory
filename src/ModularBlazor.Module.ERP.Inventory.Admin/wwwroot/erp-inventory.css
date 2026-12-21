@@ -1,0 +1,18 @@
+/* ModularBlazor.Module.ERP.Inventory.Admin: layout around MudTail's components. Colours come from the --mud-palette-* tokens of UI.MudTail.
+   Right-to-left ready: logical properties only (block/inline, start/end), never left/right, so Arabic mirrors by itself. */
+.iv-page { padding-block: 8px 32px; }
+.iv-header { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; justify-content: space-between; margin-block-end: 16px; }
+.iv-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.iv-muted { color: var(--mud-palette-text-secondary); }
+.iv-error { color: var(--mud-palette-error); }
+.iv-card { padding: 20px; margin-block-end: 16px; border-radius: var(--mud-default-borderradius, 8px); }
+.iv-card h2 { margin-block: 0 12px; margin-inline: 0; }
+.iv-form { display: grid; gap: 4px; max-inline-size: 36rem; }
+.iv-field { display: flex; flex-direction: column; gap: 4px; }
+.iv-field .mud-input-slot { border-block-end: 1px solid var(--mud-palette-lines-inputs); padding-block: 6px; }
+.iv-check { flex-direction: row; align-items: center; gap: 8px; }
+.iv-row-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 8px; }
+.iv-table { inline-size: 100%; border-collapse: collapse; }
+.iv-table th, .iv-table td { padding: 6px 8px; text-align: start; border-block-end: 1px solid var(--mud-palette-table-lines, var(--mud-palette-lines-default)); }
+.iv-cell-actions { text-align: end; white-space: nowrap; }
+.iv-inactive { color: var(--mud-palette-text-disabled); }
