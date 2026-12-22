@@ -63,7 +63,7 @@ public sealed record PurchasingOrderChanged(
 public sealed record PurchasingSettingsChanged(string CompanyCode, decimal OverReceiptPercent, decimal? DefaultApprovalLimit, int Version);
 
 /// <summary>This module's copy of <c>erp-sales.order-changed.v1</c> (Sales' lines, with what was delivered).</summary>
-public sealed record SalesOrderLineChanged(int LineNumber, string ItemCode, string? Description, decimal Quantity, decimal UnitPrice, decimal DeliveredQuantity = 0m);
+public sealed record SalesOrderLineChanged(int LineNumber, string ItemCode, string? Description, decimal Quantity, decimal UnitPrice, decimal DeliveredQuantity = 0m, decimal InvoicedQuantity = 0m);
 
 public sealed record SalesOrderChanged(
     string CompanyCode, string Number, int Revision, string Status, string CustomerCode, string Currency, DateOnly OrderDate, DateOnly? PromisedDate,

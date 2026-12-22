@@ -115,6 +115,8 @@ screen, which fills the lines with what is left to deliver). Inventory keeps a c
   quantity and the cost it went out at) and moves the delivered quantity on the copy at once; **Sales** records it, shows
   the delivered quantity on each line and closes the order when everything is out. Reversing the delivery publishes the
   same event with negative quantities, puts the stock back and reopens an order that had closed that way.
+- **Invoiced goods stay out.** Sales' order event carries what Finance invoiced on each line; reversing a delivery is
+  refused when it would leave fewer goods delivered than invoiced ("Credit the invoice first").
 - Finance gets the delivery as document type **`goods-delivered`** (not `stock-issue`): `stock` out, `cost-of-goods-sold`
   against it. **The accountant adds the rules for `goods-delivered` in Finance's *Posting* screen** (`cost-of-goods-sold`
   as a debit, `stock` as a credit, to the accounts of their choice); Finance needs no change for it.

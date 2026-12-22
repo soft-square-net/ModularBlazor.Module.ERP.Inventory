@@ -255,6 +255,11 @@ public sealed class ReverseStockDocumentHandler(
             if (original.ReversedByNumber is not null) return Result<StockDocumentDto>.Conflict($"{original.Number} was already reversed by {original.ReversedByNumber}.");
             if (date < original.Date) return Result<StockDocumentDto>.Conflict("A reversal is not dated before the document it reverses.");
 
+            if (original.OrderNumber is { } deliveredOrder && original.Kind == StockKind.Issue
+                && await salesOrders.FirstOrDefaultAsync(new SalesOrderCopyByNumberSpec(company, deliveredOrder), token) is { } deliveredCopy
+                && OrderDeliveries.CheckReversal(original, deliveredCopy) is { } invoiced)
+                return Result<StockDocumentDto>.Conflict(invoiced);
+
             var written = await moves.ListAsync(new DocumentMovesSpec(company, original.Id), token);
             HashSet<LevelKey> levels = [.. written.Select(m => new LevelKey(m.ItemCode, m.WarehouseCode))];
             await store.LoadAsync(company, levels, token);

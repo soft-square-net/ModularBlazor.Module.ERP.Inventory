@@ -926,6 +926,10 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Orac
                                 .HasPrecision(19, 4)
                                 .HasColumnType("DECIMAL(19,4)");
 
+                            b1.Property<decimal>("InvoicedQuantity")
+                                .HasPrecision(19, 4)
+                                .HasColumnType("DECIMAL(19,4)");
+
                             b1.Property<string>("ItemCode")
                                 .IsRequired()
                                 .HasMaxLength(30)

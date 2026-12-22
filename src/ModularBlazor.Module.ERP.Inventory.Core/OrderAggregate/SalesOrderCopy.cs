@@ -13,7 +13,12 @@ public sealed class SalesOrderLineCopy
     public decimal Quantity { get; private set; }
     public decimal DeliveredQuantity { get; private set; }
 
+    /// <summary>What Finance invoiced on the line, as Sales last told. Goods that were invoiced are not taken back until a credit note covers them.</summary>
+    public decimal InvoicedQuantity { get; private set; }
+
     internal void Deliver(decimal quantity) => DeliveredQuantity += quantity;
+
+    internal void SetInvoiced(decimal quantity) => InvoicedQuantity = quantity;
 
     internal void SetDelivered(decimal quantity) => DeliveredQuantity = quantity;
 }
@@ -41,15 +46,17 @@ public sealed class SalesOrderCopy : AggregateRoot<int>, ITenantOwned
     /// <summary>Goods go out against an approved order, and (as Purchasing's receipts do) against the last approved lines of one that is being revised.</summary>
     public bool IsDeliverable => Status == "Approved" || (Revision > 0 && Status is "Draft" or "Submitted");
 
-    public static SalesOrderCopy Create(string company, string number, int revision, string status, string customer, IEnumerable<(int Line, string Item, decimal Quantity, decimal Delivered)> lines, int version)
+    public static SalesOrderCopy Create(string company, string number, int revision, string status, string customer, IEnumerable<(int Line, string Item, decimal Quantity, decimal Delivered)> lines, int version,
+        IReadOnlyDictionary<int, decimal>? invoiced = null)
     {
         var copy = new SalesOrderCopy { CompanyCode = company, Number = number };
-        copy.Set(revision, status, customer, lines, version);
+        copy.Set(revision, status, customer, lines, version, invoiced);
         return copy;
     }
 
     /// <summary>Events can arrive out of order: an older version changes nothing.</summary>
-    public void Apply(int revision, string status, string customer, IEnumerable<(int Line, string Item, decimal Quantity, decimal Delivered)> lines, int version)
+    public void Apply(int revision, string status, string customer, IEnumerable<(int Line, string Item, decimal Quantity, decimal Delivered)> lines, int version,
+        IReadOnlyDictionary<int, decimal>? invoiced = null)
     {
         if (version <= SourceVersion) return;
         var incoming = lines.ToList();
@@ -58,20 +65,30 @@ public sealed class SalesOrderCopy : AggregateRoot<int>, ITenantOwned
             // Being revised: goods still go out against the last approved lines; only what Sales counted as delivered follows.
             (Revision, Status, SourceVersion) = (revision, status, version);
             foreach (var line in _lines)
-                if (incoming.FirstOrDefault(l => l.Line == line.LineNumber) is { Line: > 0 } l) line.SetDelivered(l.Delivered);
+                if (incoming.FirstOrDefault(l => l.Line == line.LineNumber) is { Line: > 0 } l)
+                {
+                    line.SetDelivered(l.Delivered);
+                    line.SetInvoiced(invoiced?.GetValueOrDefault(l.Line) ?? 0m);
+                }
             return;
         }
-        Set(revision, status, customer, incoming, version);
+        Set(revision, status, customer, incoming, version, invoiced);
     }
 
     /// <summary>A delivery (or, negative, its reversal) was posted here.</summary>
     public void Deliver(int lineNumber, decimal quantity) => _lines.FirstOrDefault(l => l.LineNumber == lineNumber)?.Deliver(quantity);
 
-    private void Set(int revision, string status, string customer, IEnumerable<(int Line, string Item, decimal Quantity, decimal Delivered)> lines, int version)
+    private void Set(int revision, string status, string customer, IEnumerable<(int Line, string Item, decimal Quantity, decimal Delivered)> lines, int version,
+        IReadOnlyDictionary<int, decimal>? invoiced = null)
     {
         (Revision, Status, CustomerCode, SourceVersion) = (revision, status, customer, version);
         _lines.Clear();
-        _lines.AddRange(lines.Select(l => new SalesOrderLineCopy(l.Line, l.Item, l.Quantity, l.Delivered)));
+        _lines.AddRange(lines.Select(l =>
+        {
+            var line = new SalesOrderLineCopy(l.Line, l.Item, l.Quantity, l.Delivered);
+            line.SetInvoiced(invoiced?.GetValueOrDefault(l.Line) ?? 0m);
+            return line;
+        }));
     }
 }
 

@@ -65,6 +65,22 @@ public static class OrderDeliveries
         return null;
     }
 
+    /// <summary>
+    /// Why this reversal of a delivery cannot be posted, or null: taking the goods back must not leave goods invoiced that are not
+    /// delivered. A credit note (Finance) covers them first.
+    /// </summary>
+    public static string? CheckReversal(StockDocument original, SalesOrderCopy order)
+    {
+        foreach (var group in original.Lines.Where(l => l.OrderLine is not null).GroupBy(l => l.OrderLine!.Value))
+        {
+            if (order.Lines.FirstOrDefault(o => o.LineNumber == group.Key) is not { } line) continue;
+            var after = line.DeliveredQuantity - group.Sum(l => l.Quantity);
+            if (after < line.InvoicedQuantity)
+                return $"Order line {line.LineNumber} ({line.ItemCode}) has {line.InvoicedQuantity:0.####} invoiced; taking back {group.Sum(l => l.Quantity):0.####} would leave {Math.Max(after, 0m):0.####} delivered. Credit the invoice first.";
+        }
+        return null;
+    }
+
     /// <summary>The event for Sales: what the document delivered, or (a reversal) took back, as signed quantities, with the cost the stock went out at.</summary>
     public static void Publish(IIntegrationEvents events, StockDocument document, string number, string? reverses)
     {
@@ -92,9 +108,10 @@ public sealed class SalesOrderChangedHandler(IRepository<SalesOrderCopy> copies)
         var order = envelope.DataAs<SalesOrderChanged>();
         var company = order.CompanyCode.Trim().ToUpperInvariant();
         var lines = order.Lines.Select(l => (l.LineNumber, l.ItemCode, l.Quantity, l.DeliveredQuantity)).ToList();
+        var invoiced = order.Lines.ToDictionary(l => l.LineNumber, l => l.InvoicedQuantity);
         if (await copies.FirstOrDefaultAsync(new SalesOrderCopyByNumberSpec(company, order.Number), ct) is { } copy)
-            copy.Apply(order.Revision, order.Status, order.CustomerCode, lines, order.Version);
+            copy.Apply(order.Revision, order.Status, order.CustomerCode, lines, order.Version, invoiced);
         else
-            await copies.AddAsync(SalesOrderCopy.Create(company, order.Number, order.Revision, order.Status, order.CustomerCode, lines, order.Version), ct);
+            await copies.AddAsync(SalesOrderCopy.Create(company, order.Number, order.Revision, order.Status, order.CustomerCode, lines, order.Version, invoiced), ct);
     }
 }

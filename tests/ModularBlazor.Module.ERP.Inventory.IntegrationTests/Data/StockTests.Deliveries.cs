@@ -136,6 +136,28 @@ public sealed partial class StockTests
     }
 
     [Fact]
+    public async Task ADeliveryWhoseGoodsAreInvoicedIsNotReversedUntilACreditNoteCoversThem()
+    {
+        await SeedSalesOrderAsync("t-sale6b");
+        var posted = await PostAsync("t-sale6b", (await DeliverDraftAsync("t-sale6b", OrderLine(1, "PEN", 6))).Value);
+        posted.IsSuccess.ShouldBeTrue();
+        await using (var context = database.For("t-sale6b")) // Sales told us four were invoiced
+        {
+            var copy = (await new EfRepository<SalesOrderCopy>(context).FirstOrDefaultAsync(new SalesOrderCopyByNumberSpec("HQ", SalesOrder), Ct))!;
+            copy.Apply(0, "Closed", "CUS", [(1, "PEN", 6m, 6m), (2, "INK", 3m, 0m)], 2, new Dictionary<int, decimal> { [1] = 4m });
+            await context.SaveChangesAsync(Ct);
+        }
+
+        await using var read = database.For("t-sale6b");
+        var refused = await new Stock(read).Reverse.Handle(new ReverseStockDocumentCommand("HQ", posted.Value.Id, posted.Value.Version, Day), Ct);
+
+        refused.IsSuccess.ShouldBeFalse();
+        string.Join(" ", refused.Errors).ShouldContain("4 invoiced");
+        (await LevelAsync("t-sale6b", "PEN")).Quantity.ShouldBe(4m);
+        (await SalesOrderAsync("t-sale6b")).Lines.Single(l => l.LineNumber == 1).InvoicedQuantity.ShouldBe(4m);
+    }
+
+    [Fact]
     public async Task ReversingADeliveryPutsStockBackAndTakesTheQuantityBackOffTheOrder()
     {
         await SeedSalesOrderAsync("t-sale6");
