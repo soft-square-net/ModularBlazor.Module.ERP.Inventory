@@ -500,6 +500,9 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.SqlS
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<bool>("CustomerReturn")
+                        .HasColumnType("bit");
+
                     b.Property<DateOnly>("Date")
                         .HasColumnType("date");
 
@@ -922,6 +925,10 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.SqlS
                             SqlServerPropertyBuilderExtensions.UseIdentityColumn(b1.Property<int>("Id"));
 
                             b1.Property<decimal>("DeliveredQuantity")
+                                .HasPrecision(19, 4)
+                                .HasColumnType("decimal(19,4)");
+
+                            b1.Property<decimal>("DeliveredValue")
                                 .HasPrecision(19, 4)
                                 .HasColumnType("decimal(19,4)");
 

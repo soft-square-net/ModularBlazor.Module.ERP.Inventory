@@ -499,6 +499,9 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Orac
                         .HasMaxLength(200)
                         .HasColumnType("NVARCHAR2(200)");
 
+                    b.Property<bool>("CustomerReturn")
+                        .HasColumnType("BOOLEAN");
+
                     b.Property<string>("Date")
                         .IsRequired()
                         .HasColumnType("NVARCHAR2(10)");
@@ -923,6 +926,10 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Orac
                             OraclePropertyBuilderExtensions.UseIdentityColumn(b1.Property<int>("Id"));
 
                             b1.Property<decimal>("DeliveredQuantity")
+                                .HasPrecision(19, 4)
+                                .HasColumnType("DECIMAL(19,4)");
+
+                            b1.Property<decimal>("DeliveredValue")
                                 .HasPrecision(19, 4)
                                 .HasColumnType("DECIMAL(19,4)");
 

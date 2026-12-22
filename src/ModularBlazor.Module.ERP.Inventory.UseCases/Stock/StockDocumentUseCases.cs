@@ -21,13 +21,13 @@ public sealed record StockDocumentDto(
     int Id, StockKind Kind, StockStatus Status, string? Number, DateOnly Date, string WarehouseCode, string? ToWarehouseCode, string? Reference,
     string? Notes, int? ReversesId, string? ReversesNumber, string? ReversedByNumber, string? CreatedBy, string? PostedBy, DateTimeOffset? PostedAt,
     int Version, IReadOnlyList<StockLineDto> Lines, LedgerStatus LedgerStatus = LedgerStatus.None, string? LedgerEntry = null, string? LedgerCode = null,
-    string? LedgerReason = null, string? OrderNumber = null)
+    string? LedgerReason = null, string? OrderNumber = null, bool CustomerReturn = false)
 {
     public static StockDocumentDto From(StockDocument d) => new(
         d.Id, d.Kind, d.Status, d.Number, d.Date, d.WarehouseCode, d.ToWarehouseCode, d.Reference, d.Notes, d.ReversesId, d.ReversesNumber,
         d.ReversedByNumber, d.CreatedBy, d.PostedBy, d.PostedAt, d.Version,
         [.. d.Lines.OrderBy(l => l.LineNumber).Select(l => new StockLineDto(l.LineNumber, l.ItemCode, l.LocationCode, l.ToLocationCode, l.Quantity, l.UnitCost, l.PostedValue, l.BatchCode, l.ExpiryDate, l.Serials, l.OrderLine))],
-        d.LedgerStatus, d.LedgerEntry, d.LedgerCode, d.LedgerReason, d.OrderNumber);
+        d.LedgerStatus, d.LedgerEntry, d.LedgerCode, d.LedgerReason, d.OrderNumber, d.CustomerReturn);
 
     public static StockDocumentSummaryDto Summary(StockDocument d) => new(
         d.Id, d.Kind, d.Status, d.Number, d.Date, d.WarehouseCode, d.ToWarehouseCode, d.Reference, d.ReversesNumber, d.ReversedByNumber, d.Lines.Count, d.LedgerStatus);
@@ -78,6 +78,7 @@ public sealed class CreateStockDocumentHandler(
         if (!found.Value.IsActive) return Result<StockDocumentDto>.Conflict($"The company {found.Value.Code} is not active.");
 
         var lines = command.Lines;
+        var customerReturn = false;
         var orderNumber = string.IsNullOrWhiteSpace(command.Order) ? null : command.Order.Trim().ToUpperInvariant();
         if (orderNumber is not null && command.Kind == StockKind.Issue)
         {
@@ -86,13 +87,22 @@ public sealed class CreateStockDocumentHandler(
         }
         else if (orderNumber is not null)
         {
-            if (await orders.FirstOrDefaultAsync(new OrderCopyByNumberSpec(found.Value.Code, orderNumber), ct) is not { } order)
-                return Result<StockDocumentDto>.NotFound($"There is no order {orderNumber} in company {found.Value.Code}. Orders arrive when Purchasing approves them.");
-            lines = OrderReceipts.WithPrices(lines, order);
+            var order = await orders.FirstOrDefaultAsync(new OrderCopyByNumberSpec(found.Value.Code, orderNumber), ct);
+            if (order is null && command.Kind == StockKind.Receipt
+                && await salesOrders.FirstOrDefaultAsync(new SalesOrderCopyByNumberSpec(found.Value.Code, orderNumber), ct) is { } sold)
+            {
+                // Not a Purchasing order but a Sales one: the customer sent goods back, at the cost they went out at.
+                customerReturn = true;
+                lines = OrderDeliveries.WithCosts(lines, sold);
+            }
+            else if (order is null)
+                return Result<StockDocumentDto>.NotFound($"There is no order {orderNumber} in company {found.Value.Code}. Orders arrive when Purchasing or Sales approves them.");
+            else
+                lines = OrderReceipts.WithPrices(lines, order);
         }
 
         var document = StockDocument.Create(command.Kind, found.Value.Code, command.Warehouse, command.ToWarehouse, command.Date, command.Reference, command.Notes,
-            lines, access.UserId, orderNumber);
+            lines, access.UserId, orderNumber, customerReturn);
         if (await poster.CheckAsync(document, ct) is { } refusal) return refusal.ToResult<StockDocumentDto>();
 
         await documents.AddAsync(document, ct);
@@ -104,7 +114,7 @@ public sealed record UpdateStockDocumentCommand(
     string Company, int Id, int Version, string Warehouse, string? ToWarehouse, DateOnly Date, string? Reference, string? Notes, IReadOnlyList<StockLineInput> Lines)
     : ICommand<Result<StockDocumentDto>>;
 
-public sealed class UpdateStockDocumentHandler(IRepository<StockDocument> documents, StockPoster poster, IReadRepository<OrderCopy> orders) : ICommandHandler<UpdateStockDocumentCommand, Result<StockDocumentDto>>
+public sealed class UpdateStockDocumentHandler(IRepository<StockDocument> documents, StockPoster poster, IReadRepository<OrderCopy> orders, IReadRepository<SalesOrderCopy> salesOrders) : ICommandHandler<UpdateStockDocumentCommand, Result<StockDocumentDto>>
 {
     public async ValueTask<Result<StockDocumentDto>> Handle(UpdateStockDocumentCommand command, CancellationToken ct)
     {
@@ -116,6 +126,8 @@ public sealed class UpdateStockDocumentHandler(IRepository<StockDocument> docume
         var lines = command.Lines;
         if (document.Kind == StockKind.Receipt && document.OrderNumber is { } orderNumber && await orders.FirstOrDefaultAsync(new OrderCopyByNumberSpec(document.CompanyCode, orderNumber), ct) is { } order)
             lines = OrderReceipts.WithPrices(lines, order);
+        else if (document.CustomerReturn && document.OrderNumber is { } returned && await salesOrders.FirstOrDefaultAsync(new SalesOrderCopyByNumberSpec(document.CompanyCode, returned), ct) is { } sold)
+            lines = OrderDeliveries.WithCosts(lines, sold);
 
         document.Update(command.Warehouse, command.ToWarehouse, command.Date, command.Reference, command.Notes, lines);
         if (await poster.CheckAsync(document, ct) is { } refusal) return refusal.ToResult<StockDocumentDto>();
@@ -180,11 +192,11 @@ public sealed class PostStockDocumentHandler(
             // The order may have moved since the draft was checked (another receipt, a cancel): look again, inside the transaction.
             OrderCopy? order = null;
             SalesOrderCopy? delivered = null;
-            if (document.OrderNumber is { } deliveryNumber && document.Kind == StockKind.Issue)
+            if (document.OrderNumber is { } deliveryNumber && document.AgainstSalesOrder)
             {
                 delivered = await salesOrders.FirstOrDefaultAsync(new SalesOrderCopyByNumberSpec(company, deliveryNumber), token);
                 if (delivered is null) return Result<StockDocumentDto>.NotFound($"There is no order {deliveryNumber} in company {company}.");
-                if (OrderDeliveries.Check(document, delivered) is { } because) return Result<StockDocumentDto>.Conflict(because);
+                if ((document.CustomerReturn ? OrderDeliveries.CheckReturn(document, delivered) : OrderDeliveries.Check(document, delivered)) is { } because) return Result<StockDocumentDto>.Conflict(because);
             }
             else if (document.OrderNumber is { } orderNumber)
             {
@@ -255,7 +267,7 @@ public sealed class ReverseStockDocumentHandler(
             if (original.ReversedByNumber is not null) return Result<StockDocumentDto>.Conflict($"{original.Number} was already reversed by {original.ReversedByNumber}.");
             if (date < original.Date) return Result<StockDocumentDto>.Conflict("A reversal is not dated before the document it reverses.");
 
-            if (original.OrderNumber is { } deliveredOrder && original.Kind == StockKind.Issue
+            if (original.OrderNumber is { } deliveredOrder && original.AgainstSalesOrder
                 && await salesOrders.FirstOrDefaultAsync(new SalesOrderCopyByNumberSpec(company, deliveredOrder), token) is { } deliveredCopy
                 && OrderDeliveries.CheckReversal(original, deliveredCopy) is { } invoiced)
                 return Result<StockDocumentDto>.Conflict(invoiced);
@@ -276,7 +288,7 @@ public sealed class ReverseStockDocumentHandler(
             reversal.PostedReversal(values!);
             original.MarkReversed(number);
             StockEvents.Publish(events, reversal, number, original.Number, store);
-            if (original.OrderNumber is { } orderNumber && original.Kind == StockKind.Issue)
+            if (original.OrderNumber is { } orderNumber && original.AgainstSalesOrder)
             {
                 if (await salesOrders.FirstOrDefaultAsync(new SalesOrderCopyByNumberSpec(company, orderNumber), token) is { } order) OrderDeliveries.Apply(order, reversal);
                 OrderDeliveries.Publish(events, reversal, number, original.Number);

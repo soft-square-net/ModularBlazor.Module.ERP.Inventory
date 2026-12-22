@@ -43,11 +43,11 @@ public sealed class StockPoster(
     /// <summary>The warehouse, locations, items, batches and serial numbers a new document names must exist and take what the document does.</summary>
     public async Task<Refusal?> CheckAsync(StockDocument document, CancellationToken ct)
     {
-        if (document.OrderNumber is { } deliveryOrder && document.Kind == StockKind.Issue)
+        if (document.OrderNumber is { } deliveryOrder && document.AgainstSalesOrder)
         {
             if (await salesOrders.FirstOrDefaultAsync(new SalesOrderCopyByNumberSpec(document.CompanyCode, deliveryOrder), ct) is not { } sales)
                 return new($"There is no order {deliveryOrder} in company {document.CompanyCode}. Orders arrive when Sales approves them.");
-            if (OrderDeliveries.Check(document, sales) is { } because) return new(because);
+            if ((document.CustomerReturn ? OrderDeliveries.CheckReturn(document, sales) : OrderDeliveries.Check(document, sales)) is { } because) return new(because);
         }
         else if (document.OrderNumber is { } orderNumber)
         {

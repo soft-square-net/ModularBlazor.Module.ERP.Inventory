@@ -11,8 +11,8 @@ public static class SalesOrderEndpoints
         group.MapGet("/{company}/{number}", GetAsync).RequirePermission(InventoryPermissions.StockRead).WithName("Inventory_GetSalesOrder");
     }
 
-    private static async Task<Results<Ok<IReadOnlyList<SalesOrderSummary>>, ProblemHttpResult>> ListAsync(string company, ISender sender, CancellationToken ct, string? customer = null) =>
-        (await sender.Send(new ListDeliverableOrdersQuery(company, customer), ct)).ToOkResult();
+    private static async Task<Results<Ok<IReadOnlyList<SalesOrderSummary>>, ProblemHttpResult>> ListAsync(string company, ISender sender, CancellationToken ct, string? customer = null, bool returnable = false) =>
+        (await sender.Send(new ListDeliverableOrdersQuery(company, customer, returnable), ct)).ToOkResult();
 
     private static async Task<Results<Ok<SalesOrderView>, ProblemHttpResult>> GetAsync(string company, string number, ISender sender, CancellationToken ct) =>
         (await sender.Send(new GetSalesOrderQuery(company, number), ct)).ToOkResult();

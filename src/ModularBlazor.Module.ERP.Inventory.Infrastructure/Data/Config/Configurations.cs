@@ -165,6 +165,8 @@ public sealed class SalesOrderCopyConfiguration : IEntityTypeConfiguration<Sales
             line.Property(l => l.Quantity).HasPrecision(19, 4);
             line.Property(l => l.DeliveredQuantity).HasPrecision(19, 4);
             line.Property(l => l.InvoicedQuantity).HasPrecision(19, 4);
+            line.Property(l => l.DeliveredValue).HasPrecision(19, 4);
+            line.Ignore(l => l.AverageCost);
         });
         order.Navigation(o => o.Lines).UsePropertyAccessMode(PropertyAccessMode.Field);
     }

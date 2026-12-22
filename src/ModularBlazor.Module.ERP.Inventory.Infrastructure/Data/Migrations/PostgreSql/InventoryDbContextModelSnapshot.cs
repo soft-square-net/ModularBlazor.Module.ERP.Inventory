@@ -500,6 +500,9 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Post
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<bool>("CustomerReturn")
+                        .HasColumnType("boolean");
+
                     b.Property<DateOnly>("Date")
                         .HasColumnType("date");
 
@@ -922,6 +925,10 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Post
                             NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b1.Property<int>("Id"));
 
                             b1.Property<decimal>("DeliveredQuantity")
+                                .HasPrecision(19, 4)
+                                .HasColumnType("numeric(19,4)");
+
+                            b1.Property<decimal>("DeliveredValue")
                                 .HasPrecision(19, 4)
                                 .HasColumnType("numeric(19,4)");
 

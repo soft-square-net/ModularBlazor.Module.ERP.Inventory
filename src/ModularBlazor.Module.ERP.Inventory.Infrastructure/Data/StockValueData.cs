@@ -22,7 +22,7 @@ public sealed class StockValueData(InventoryDbContext context) : IStockValueData
     /// <summary>Receipts against an order (and their reversals): the documents of type <c>goods-received</c>, which credit goods received, not invoiced.</summary>
     public async Task<decimal> ReceivedValueAsync(string company, DateOnly asOf, CancellationToken ct)
     {
-        var documents = context.StockDocuments.AsNoTracking().Where(d => d.CompanyCode == company && d.OrderNumber != null).Select(d => d.Id);
+        var documents = context.StockDocuments.AsNoTracking().Where(d => d.CompanyCode == company && d.OrderNumber != null && !d.CustomerReturn).Select(d => d.Id);
         return await context.StockMoves.AsNoTracking()
             .Where(m => m.CompanyCode == company && m.Date <= asOf && m.Kind == StockKind.Receipt && documents.Contains(m.DocumentId))
             .SumAsync(m => (decimal?)m.Value, ct) ?? 0m;

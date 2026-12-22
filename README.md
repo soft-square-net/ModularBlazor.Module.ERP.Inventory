@@ -121,6 +121,20 @@ screen, which fills the lines with what is left to deliver). Inventory keeps a c
   against it. **The accountant adds the rules for `goods-delivered` in Finance's *Posting* screen** (`cost-of-goods-sold`
   as a debit, `stock` as a credit, to the accounts of their choice); Finance needs no change for it.
 
+## Customer returns (G13)
+
+A customer sending goods back is a **receipt against the Sales order** (choose the order under *Customer return of sales order*
+in the receipt's order list). The lines are the order's; the goods come back **at the cost they went out at** (the order's average
+delivered cost, never the typed one).
+
+- A line takes back at most what the order line has delivered, and never goods that are still invoiced: the **credit note comes
+  first** (Finance lowers the invoiced quantity), then the return ("Credit the invoice first").
+- Sales is told with the delivery event, negative quantities: its delivered quantity goes down and an order that closed by
+  delivery reopens. Reversing a return takes the goods out again; it needs no credit note.
+- Finance gets the document type **`goods-returned`**: `stock` in, `cost-of-goods-sold` taken back against it. **The accountant
+  adds the rules for `goods-returned`** (`stock` as a debit, `cost-of-goods-sold` as a credit). The stock value report's
+  goods-received figure leaves returns out.
+
 ## Stock counts
 
 A count starts for a warehouse or one location and copies what is held there (item, location, batch or serial number,
@@ -179,6 +193,7 @@ role and no accounts. Finance's posting rules (per company, screen *Posting* in 
 | `goods-received` | the same roles, for a receipt against a purchase order |
 | `stock-issue` | `stock` (out), `stock-issue` (against it) |
 | `goods-delivered` | `stock` (out), `cost-of-goods-sold` (against it), for an issue against a sales order |
+| `goods-returned` | `stock` (in), `cost-of-goods-sold` (taken back), for a receipt against a sales order (a customer return) |
 | `stock-adjustment` | `stock` (either way), `stock-adjustment` (against it) |
 | `stock-transfer` | only the warehouses' roles |
 

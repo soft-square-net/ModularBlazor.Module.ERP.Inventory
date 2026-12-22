@@ -1554,6 +1554,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "returnable",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           }
         ],
         "responses": {
@@ -2198,7 +2206,9 @@
           "itemCode",
           "quantity",
           "deliveredQuantity",
-          "remaining"
+          "remaining",
+          "invoicedQuantity",
+          "averageCost"
         ],
         "type": "object",
         "properties": {
@@ -2218,6 +2228,14 @@
             "format": "double"
           },
           "remaining": {
+            "type": "number",
+            "format": "double"
+          },
+          "invoicedQuantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "averageCost": {
             "type": "number",
             "format": "double"
           }
@@ -2663,6 +2681,10 @@
               "null",
               "string"
             ]
+          },
+          "customerReturn": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

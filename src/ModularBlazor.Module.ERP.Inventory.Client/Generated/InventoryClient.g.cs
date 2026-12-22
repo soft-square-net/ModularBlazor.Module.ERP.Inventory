@@ -195,7 +195,7 @@ namespace ModularBlazor.Module.ERP.Inventory.Client
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <returns>OK</returns>
         /// <exception cref="InventoryApiException">A server side error occurred.</exception>
-        System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<SalesOrderSummary>> ListDeliverableOrdersAsync(string company, string? customer = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
+        System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<SalesOrderSummary>> ListDeliverableOrdersAsync(string company, string? customer = null, bool? returnable = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
 
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <returns>OK</returns>
@@ -3002,7 +3002,7 @@ namespace ModularBlazor.Module.ERP.Inventory.Client
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <returns>OK</returns>
         /// <exception cref="InventoryApiException">A server side error occurred.</exception>
-        public virtual async System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<SalesOrderSummary>> ListDeliverableOrdersAsync(string company, string? customer = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
+        public virtual async System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<SalesOrderSummary>> ListDeliverableOrdersAsync(string company, string? customer = null, bool? returnable = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
         {
             if (company == null)
                 throw new System.ArgumentNullException("company");
@@ -3025,6 +3025,10 @@ namespace ModularBlazor.Module.ERP.Inventory.Client
                     if (customer != null)
                     {
                         urlBuilder_.Append(System.Uri.EscapeDataString("customer")).Append('=').Append(System.Uri.EscapeDataString(ConvertToString(customer, System.Globalization.CultureInfo.InvariantCulture))).Append('&');
+                    }
+                    if (returnable != null)
+                    {
+                        urlBuilder_.Append(System.Uri.EscapeDataString("returnable")).Append('=').Append(System.Uri.EscapeDataString(ConvertToString(returnable, System.Globalization.CultureInfo.InvariantCulture))).Append('&');
                     }
                     urlBuilder_.Length--;
 
@@ -4007,6 +4011,12 @@ namespace ModularBlazor.Module.ERP.Inventory.Client
         [System.Text.Json.Serialization.JsonPropertyName("remaining")]
         public decimal Remaining { get; set; } = default!;
 
+        [System.Text.Json.Serialization.JsonPropertyName("invoicedQuantity")]
+        public decimal InvoicedQuantity { get; set; } = default!;
+
+        [System.Text.Json.Serialization.JsonPropertyName("averageCost")]
+        public decimal AverageCost { get; set; } = default!;
+
         private System.Collections.Generic.IDictionary<string, object>? _additionalProperties;
 
         [System.Text.Json.Serialization.JsonExtensionData]
@@ -4375,6 +4385,9 @@ namespace ModularBlazor.Module.ERP.Inventory.Client
 
         [System.Text.Json.Serialization.JsonPropertyName("orderNumber")]
         public string? OrderNumber { get; set; } = default!;
+
+        [System.Text.Json.Serialization.JsonPropertyName("customerReturn")]
+        public bool? CustomerReturn { get; set; } = false;
 
         private System.Collections.Generic.IDictionary<string, object>? _additionalProperties;
 

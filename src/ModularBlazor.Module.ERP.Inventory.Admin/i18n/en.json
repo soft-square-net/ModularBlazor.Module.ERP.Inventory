@@ -163,5 +163,7 @@
   "Batch or serial": "Batch or serial",
   "Total of {0}": "Total of {0}",
   "Total ({0})": "Total ({0})",
-  "Finance's period close compares this total with the inventory control accounts.": "Finance's period close compares this total with the inventory control accounts."
+  "Finance's period close compares this total with the inventory control accounts.": "Finance's period close compares this total with the inventory control accounts.",
+  "Customer return of sales order": "Customer return of sales order",
+  "A customer return: the goods come back at the cost they went out at. A line takes back at most what was delivered, and goods that are still invoiced need a credit note first.": "A customer return: the goods come back at the cost they went out at. A line takes back at most what was delivered, and goods that are still invoiced need a credit note first."
 }

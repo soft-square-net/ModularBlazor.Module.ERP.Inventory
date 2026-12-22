@@ -121,7 +121,16 @@
               {
                 <option value="@o.Number">@($"{o.Number} - {o.Party}")</option>
               }
-              @if (_doc?.OrderNumber is { } named && _orders.All(o => o.Number != named))
+              @if (_kind == StockKind.Receipt && _returns.Count > 0 && _doc is null)
+              {
+                <optgroup label="@L["Customer return of sales order"]">
+                  @foreach (var o in _returns)
+                  {
+                    <option value="@o.Number">@($"{o.Number} - {o.Party}")</option>
+                  }
+                </optgroup>
+              }
+              @if (_doc?.OrderNumber is { } named && _orders.All(o => o.Number != named) && _returns.All(o => o.Number != named))
               {
                 <option value="@named">@named</option>
               }
@@ -130,9 +139,11 @@
         </div>
         @if (_order.Length > 0)
         {
-          <p id="iv-order-note" class="mud-typography mud-typography-caption iv-muted">@(_kind == StockKind.Issue
-            ? L["The lines are the order's; the stock goes out at cost. A line takes at most what is left to deliver."]
-            : L["The lines are the order's; the cost is the order's price. A line takes at most what is left to receive."])</p>
+          <p id="iv-order-note" class="mud-typography mud-typography-caption iv-muted">@(IsReturn
+            ? L["A customer return: the goods come back at the cost they went out at. A line takes back at most what was delivered, and goods that are still invoiced need a credit note first."]
+            : _kind == StockKind.Issue
+              ? L["The lines are the order's; the stock goes out at cost. A line takes at most what is left to deliver."]
+              : L["The lines are the order's; the cost is the order's price. A line takes at most what is left to receive."])</p>
         }
       }
       @if (_kind == StockKind.Issue || (_kind == StockKind.Transfer))
@@ -273,6 +284,10 @@
   private bool _confirmReverse;
   private string _order = "";
   private List<(string Number, string Party)> _orders = [];
+  private List<(string Number, string Party)> _returns = [];
+
+  /// <summary>A receipt against a Sales order: the customer sent goods back.</summary>
+  private bool IsReturn => _kind == StockKind.Receipt && (_doc?.CustomerReturn ?? _returns.Any(r => r.Number == _order));
 
   private bool Editable => _doc is null || _doc.Status == StockStatus.Draft;
 
@@ -406,6 +421,7 @@
       StockKind.Issue => [.. (await Api.ListDeliverableOrdersAsync(_company, null)).Select(o => (o.Number, o.CustomerCode))],
       _ => []
     };
+    _returns = kind == StockKind.Receipt ? [.. (await Api.ListDeliverableOrdersAsync(_company, null, true)).Select(o => (o.Number, o.CustomerCode))] : [];
     Show(null, kind);
   });
 
@@ -424,6 +440,20 @@
           new DocumentLine { Id = l.LineNumber.ToString(CultureInfo.InvariantCulture) }
             .With("item", l.ItemCode).With("location", place).With("orderLine", l.LineNumber.ToString(CultureInfo.InvariantCulture))
             .With("quantity", l.Remaining.ToString("0.####", CultureInfo.InvariantCulture)))
+      ];
+      _key++;
+      return;
+    }
+    if (IsReturn)
+    {
+      var sold = await Api.GetSalesOrderAsync(_company, _order);
+      _rows =
+      [
+        .. sold.Lines.Where(l => l.DeliveredQuantity - l.InvoicedQuantity > 0).Select(l =>
+          new DocumentLine { Id = l.LineNumber.ToString(CultureInfo.InvariantCulture) }
+            .With("item", l.ItemCode).With("location", place).With("orderLine", l.LineNumber.ToString(CultureInfo.InvariantCulture))
+            .With("quantity", (l.DeliveredQuantity - l.InvoicedQuantity).ToString("0.####", CultureInfo.InvariantCulture))
+            .With("cost", l.AverageCost.ToString("0.######", CultureInfo.InvariantCulture)))
       ];
       _key++;
       return;

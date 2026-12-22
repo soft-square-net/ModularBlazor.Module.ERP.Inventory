@@ -52,7 +52,7 @@ public sealed partial class StockTests(PostgreSqlDatabase database) : IClassFixt
             new CompanyDirectory(new EfRepository<CompanyCopy>(context), new NoCompanies()), Poster,
             new EfRepository<OrderCopy>(context), new EfRepository<SalesOrderCopy>(context), new Caller(user));
 
-        public UpdateStockDocumentHandler Update => new(new EfRepository<StockDocument>(context), Poster, new EfRepository<OrderCopy>(context));
+        public UpdateStockDocumentHandler Update => new(new EfRepository<StockDocument>(context), Poster, new EfRepository<OrderCopy>(context), new EfRepository<SalesOrderCopy>(context));
 
         public DeleteStockDocumentHandler Delete => new(new EfRepository<StockDocument>(context));
 

@@ -163,5 +163,7 @@
   "Batch or serial": "التشغيلة أو المسلسل",
   "Total of {0}": "إجمالي {0}",
   "Total ({0})": "الإجمالي ({0})",
-  "Finance's period close compares this total with the inventory control accounts.": "يقارن إقفال الفترة في المالية هذا الإجمالي بحسابات رقابة المخزون."
+  "Finance's period close compares this total with the inventory control accounts.": "يقارن إقفال الفترة في المالية هذا الإجمالي بحسابات رقابة المخزون.",
+  "Customer return of sales order": "مرتجع عميل من أمر بيع",
+  "A customer return: the goods come back at the cost they went out at. A line takes back at most what was delivered, and goods that are still invoiced need a credit note first.": "مرتجع عميل: تعود البضاعة بالتكلفة التي خرجت بها. يرجع البند ما سُلِّم كحد أقصى، والبضاعة التي لا تزال مفوترة تحتاج إلى إشعار دائن أولاً."
 }

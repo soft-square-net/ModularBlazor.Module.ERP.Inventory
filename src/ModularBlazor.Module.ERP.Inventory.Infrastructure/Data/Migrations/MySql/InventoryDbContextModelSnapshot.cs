@@ -476,6 +476,9 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.MySq
                         .HasMaxLength(200)
                         .HasColumnType("varchar(200)");
 
+                    b.Property<bool>("CustomerReturn")
+                        .HasColumnType("tinyint(1)");
+
                     b.Property<DateOnly>("Date")
                         .HasColumnType("date");
 
@@ -888,6 +891,10 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.MySq
                                 .HasColumnType("int");
 
                             b1.Property<decimal>("DeliveredQuantity")
+                                .HasPrecision(19, 4)
+                                .HasColumnType("decimal(19,4)");
+
+                            b1.Property<decimal>("DeliveredValue")
                                 .HasPrecision(19, 4)
                                 .HasColumnType("decimal(19,4)");
 
