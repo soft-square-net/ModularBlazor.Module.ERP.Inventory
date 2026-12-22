@@ -125,7 +125,7 @@ public sealed class StockDocument : AggregateRoot<int>, ITenantOwned
 
     public string? Reference { get; private set; }
 
-    /// <summary>The Purchasing order this receipt is against, if any. Fixed when the document is made.</summary>
+    /// <summary>The order this document is against, if any: a receipt's Purchasing order, or an issue's Sales order (a delivery). Fixed when the document is made.</summary>
     public string? OrderNumber { get; private set; }
     public string? Notes { get; private set; }
 
@@ -168,7 +168,8 @@ public sealed class StockDocument : AggregateRoot<int>, ITenantOwned
         IReadOnlyList<StockLineInput> lines, string? user, string? orderNumber = null)
     {
         if (!Enum.IsDefined(kind)) throw new DomainException("A stock document is a receipt, an issue, an adjustment or a transfer.");
-        if (!string.IsNullOrWhiteSpace(orderNumber) && kind != StockKind.Receipt) throw new DomainException("Only a receipt is made against an order.");
+        if (!string.IsNullOrWhiteSpace(orderNumber) && kind is not (StockKind.Receipt or StockKind.Issue))
+            throw new DomainException("Only a receipt (a Purchasing order) or an issue (a Sales order) is made against an order.");
         var document = new StockDocument
         {
             CompanyCode = companyCode, Kind = kind, Status = StockStatus.Draft, CreatedBy = user,
@@ -355,8 +356,8 @@ public sealed class StockDocument : AggregateRoot<int>, ITenantOwned
         {
             throw Wrong(e.Message);
         }
-        if (OrderNumber is null && line.OrderLine is not null) throw Wrong("only a receipt against an order names an order line.");
-        if (OrderNumber is not null && line.OrderLine is null or <= 0) throw Wrong("choose the order line it receives.");
+        if (OrderNumber is null && line.OrderLine is not null) throw Wrong("only a document against an order names an order line.");
+        if (OrderNumber is not null && line.OrderLine is null or <= 0) throw Wrong("choose the order line it is for.");
         if (batch is not null && serials is not null) throw Wrong("an item has a batch or serial numbers, not both.");
         if (expiry is not null && (batch is null || !adds)) throw Wrong("an expiry date goes with the batch that comes in.");
         if (expiry is { Year: < 1900 or > 2300 }) throw Wrong("check the expiry date.");

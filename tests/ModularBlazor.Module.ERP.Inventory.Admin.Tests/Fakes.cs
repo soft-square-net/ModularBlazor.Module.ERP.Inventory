@@ -68,6 +68,13 @@ public sealed class FakeApi : HttpMessageHandler
             { "number": "PO-2027-000001", "revision": 0, "status": "Approved", "supplierCode": "SUP", "currency": "EGP", "tolerancePercent": 0,
               "lines": [ { "lineNumber": 1, "itemCode": "PEN", "quantity": 10, "unitPrice": 5, "receivedQuantity": 4, "remaining": 6 } ] }
             """,
+        ["/api/erp-inventory/sales-orders/HQ"] = """
+            [ { "number": "SO-2027-000001", "revision": 0, "status": "Approved", "customerCode": "CUS" } ]
+            """,
+        ["/api/erp-inventory/sales-orders/HQ/SO-2027-000001"] = """
+            { "number": "SO-2027-000001", "revision": 0, "status": "Approved", "customerCode": "CUS",
+              "lines": [ { "lineNumber": 1, "itemCode": "PEN", "quantity": 6, "deliveredQuantity": 2, "remaining": 4 } ] }
+            """,
         ["/api/erp-inventory/items/sync"] = """{ "added": 2, "updated": 1 }""",
         ["/api/erp-inventory/documents/HQ"] = """
             { "total": 2, "items": [

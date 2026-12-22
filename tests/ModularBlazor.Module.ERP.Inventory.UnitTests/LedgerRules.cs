@@ -21,6 +21,18 @@ public sealed class LedgerRules
     }
 
     [Fact]
+    public void AnIssueAgainstASalesOrderIsGoodsDeliveredWithCostOfGoodsSold()
+    {
+        LedgerRequests.CounterRole(StockKind.Issue, againstOrder: true).ShouldBe("cost-of-goods-sold");
+        LedgerRequests.CounterRole(StockKind.Receipt, againstOrder: true).ShouldBe("goods-received");
+
+        var lines = LedgerRequests.Lines(StockKind.Issue, [("W1", -16m)], Role, againstOrder: true);
+
+        lines.Select(l => (l.Role, l.Amount)).ShouldBe([("cost-of-goods-sold", 16m), ("stock", -16m)], ignoreOrder: true);
+        lines.Sum(l => l.Amount).ShouldBe(0m);
+    }
+
+    [Fact]
     public void AReceiptBooksTheStockAndTheOtherSideOfTheSameAmount()
     {
         var lines = LedgerRequests.Lines(StockKind.Receipt, [("W1", 30m), ("W1", 20m)], Role);

@@ -41,7 +41,11 @@ public static class LedgerRequests
     /// <summary>A receipt against an order is the document type <c>goods-received</c>: stock in, goods received not invoiced against it, until the bill clears it.</summary>
     public const string GoodsReceived = "goods-received";
 
-    public static string TypeOf(StockDocument document) => document.OrderNumber is not null ? GoodsReceived : TypeOf(document.Kind);
+    /// <summary>An issue against a Sales order is the document type <c>goods-delivered</c>: stock out, cost of goods sold against it.</summary>
+    public const string GoodsDelivered = "goods-delivered";
+
+    public static string TypeOf(StockDocument document) =>
+        document.OrderNumber is null ? TypeOf(document.Kind) : document.Kind == StockKind.Issue ? GoodsDelivered : GoodsReceived;
 
     public static string TypeOf(StockKind kind) => kind switch
     {
@@ -53,9 +57,10 @@ public static class LedgerRequests
     };
 
     /// <summary>The role of the other side of the stock; a transfer has none.</summary>
-    public static string? CounterRole(StockKind kind) => kind switch
+    public static string? CounterRole(StockKind kind, bool againstOrder = false) => kind switch
     {
         StockKind.Receipt => "goods-received",
+        StockKind.Issue when againstOrder => "cost-of-goods-sold",
         StockKind.Issue => "stock-issue",
         StockKind.Adjustment => "stock-adjustment",
         _ => null
@@ -64,12 +69,12 @@ public static class LedgerRequests
     /// <param name="moves">What the document moved: the warehouse and the signed value, in the company's currency.</param>
     /// <param name="roleOf">A warehouse's ledger role.</param>
     /// <returns>The amounts by role, which add up to nothing; empty when there is nothing to book.</returns>
-    public static IReadOnlyList<PostingLine> Lines(StockKind kind, IEnumerable<(string Warehouse, decimal Value)> moves, Func<string, string> roleOf)
+    public static IReadOnlyList<PostingLine> Lines(StockKind kind, IEnumerable<(string Warehouse, decimal Value)> moves, Func<string, string> roleOf, bool againstOrder = false)
     {
         var all = moves.ToList();
         var lines = all.GroupBy(m => roleOf(m.Warehouse)).OrderBy(g => g.Key, StringComparer.Ordinal)
             .Select(g => new PostingLine(g.Key, g.Sum(m => m.Value))).Where(l => l.Amount != 0).ToList();
-        if (CounterRole(kind) is { } counter && all.Sum(m => m.Value) is var total and not 0)
+        if (CounterRole(kind, againstOrder) is { } counter && all.Sum(m => m.Value) is var total and not 0)
             lines.Add(new PostingLine(counter, -total));
         return lines;
     }
@@ -82,7 +87,7 @@ public static class LedgerRequests
         IIntegrationEvents events, StockDocument document, string currency, IEnumerable<(string Warehouse, decimal Value)> moves,
         IReadOnlyDictionary<string, string> roles)
     {
-        var lines = Lines(document.Kind, moves, w => roles.GetValueOrDefault(w, Core.Rules.DefaultLedgerRole));
+        var lines = Lines(document.Kind, moves, w => roles.GetValueOrDefault(w, Core.Rules.DefaultLedgerRole), document.OrderNumber is not null);
         if (lines.Count == 0) return false;
 
         document.SendToLedger();

@@ -1,0 +1,92 @@
+namespace ModularBlazor.Module.ERP.Inventory.Core.OrderAggregate;
+
+public sealed class SalesOrderLineCopy
+{
+    private SalesOrderLineCopy() { } // EF Core
+
+    internal SalesOrderLineCopy(int lineNumber, string itemCode, decimal quantity, decimal delivered) =>
+        (LineNumber, ItemCode, Quantity, DeliveredQuantity) = (lineNumber, itemCode, quantity, delivered);
+
+    public int Id { get; private set; }
+    public int LineNumber { get; private set; }
+    public string ItemCode { get; private set; } = "";
+    public decimal Quantity { get; private set; }
+    public decimal DeliveredQuantity { get; private set; }
+
+    internal void Deliver(decimal quantity) => DeliveredQuantity += quantity;
+
+    internal void SetDelivered(decimal quantity) => DeliveredQuantity = quantity;
+}
+
+/// <summary>
+/// What Inventory keeps of a Sales order: enough to deliver goods against it. Sales owns the order; this copy follows its
+/// <c>erp-sales.order-changed.v1</c> events. A delivery posted here moves the delivered quantity on the copy at once (Sales'
+/// next event carries the same total), so two deliveries in a row see each other. Prices stay with Sales: stock goes out at cost.
+/// </summary>
+public sealed class SalesOrderCopy : AggregateRoot<int>, ITenantOwned
+{
+    private readonly List<SalesOrderLineCopy> _lines = [];
+
+    private SalesOrderCopy() { } // EF Core
+
+    public string TenantId { get; set; } = "";
+    public string CompanyCode { get; private set; } = "";
+    public string Number { get; private set; } = "";
+    public int Revision { get; private set; }
+    public string Status { get; private set; } = "";
+    public string CustomerCode { get; private set; } = "";
+    public int SourceVersion { get; private set; }
+    public IReadOnlyList<SalesOrderLineCopy> Lines => _lines;
+
+    /// <summary>Goods go out against an approved order, and (as Purchasing's receipts do) against the last approved lines of one that is being revised.</summary>
+    public bool IsDeliverable => Status == "Approved" || (Revision > 0 && Status is "Draft" or "Submitted");
+
+    public static SalesOrderCopy Create(string company, string number, int revision, string status, string customer, IEnumerable<(int Line, string Item, decimal Quantity, decimal Delivered)> lines, int version)
+    {
+        var copy = new SalesOrderCopy { CompanyCode = company, Number = number };
+        copy.Set(revision, status, customer, lines, version);
+        return copy;
+    }
+
+    /// <summary>Events can arrive out of order: an older version changes nothing.</summary>
+    public void Apply(int revision, string status, string customer, IEnumerable<(int Line, string Item, decimal Quantity, decimal Delivered)> lines, int version)
+    {
+        if (version <= SourceVersion) return;
+        var incoming = lines.ToList();
+        if (revision > 0 && status is "Draft" or "Submitted" && _lines.Count > 0)
+        {
+            // Being revised: goods still go out against the last approved lines; only what Sales counted as delivered follows.
+            (Revision, Status, SourceVersion) = (revision, status, version);
+            foreach (var line in _lines)
+                if (incoming.FirstOrDefault(l => l.Line == line.LineNumber) is { Line: > 0 } l) line.SetDelivered(l.Delivered);
+            return;
+        }
+        Set(revision, status, customer, incoming, version);
+    }
+
+    /// <summary>A delivery (or, negative, its reversal) was posted here.</summary>
+    public void Deliver(int lineNumber, decimal quantity) => _lines.FirstOrDefault(l => l.LineNumber == lineNumber)?.Deliver(quantity);
+
+    private void Set(int revision, string status, string customer, IEnumerable<(int Line, string Item, decimal Quantity, decimal Delivered)> lines, int version)
+    {
+        (Revision, Status, CustomerCode, SourceVersion) = (revision, status, customer, version);
+        _lines.Clear();
+        _lines.AddRange(lines.Select(l => new SalesOrderLineCopy(l.Line, l.Item, l.Quantity, l.Delivered)));
+    }
+}
+
+public sealed class SalesOrderCopyByNumberSpec : SingleResultSpecification<SalesOrderCopy>
+{
+    public SalesOrderCopyByNumberSpec(string company, string number) => Query.Where(o => o.CompanyCode == company && o.Number == number);
+}
+
+/// <summary>The orders goods can be delivered against, by number, untracked.</summary>
+public sealed class DeliverableSalesOrdersSpec : Specification<SalesOrderCopy>
+{
+    public DeliverableSalesOrdersSpec(string company, string? customer)
+    {
+        Query.Where(o => o.CompanyCode == company && (o.Status == "Approved" || (o.Revision > 0 && (o.Status == "Draft" || o.Status == "Submitted"))));
+        if (!string.IsNullOrWhiteSpace(customer)) Query.Where(o => o.CustomerCode == customer);
+        Query.OrderBy(o => o.Number).AsNoTracking();
+    }
+}

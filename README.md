@@ -97,6 +97,28 @@ documents screen, which fills the lines with what is left on each). Inventory ke
   `goods-received` in Finance's *Posting* screen** (`stock` as a debit, `goods-received` as a credit, to the accounts of
   their choice).
 
+## Delivering against a sales order
+
+An issue can name a Sales order (`order` on the new document, or the *Against sales order* box on the Stock documents
+screen, which fills the lines with what is left to deliver). Inventory keeps a copy of Sales' orders
+(`erp-sales.order-changed.v1`), the same way it keeps Purchasing's.
+
+- A line names the **order line** it delivers and the item must be the order's. The stock goes out **at the warehouse's
+  average cost**; prices stay with Sales.
+- Goods go out against an approved order and, while an approved order is being **revised**, against its last approved
+  lines. A draft that was never approved, a cancelled and a closed order take none (an order that was delivered in full
+  closes itself).
+- A line takes at most what is left to deliver, with **no tolerance**. The check runs when the draft is saved and again
+  inside the posting transaction, so two drafts cannot together deliver more than the order says. Too little stock is
+  refused by the usual negative-stock rule, and the order stays as it was.
+- Posting publishes `erp-inventory.order-delivery.v1` (the order, the document and, per line, the order line, item,
+  quantity and the cost it went out at) and moves the delivered quantity on the copy at once; **Sales** records it, shows
+  the delivered quantity on each line and closes the order when everything is out. Reversing the delivery publishes the
+  same event with negative quantities, puts the stock back and reopens an order that had closed that way.
+- Finance gets the delivery as document type **`goods-delivered`** (not `stock-issue`): `stock` out, `cost-of-goods-sold`
+  against it. **The accountant adds the rules for `goods-delivered` in Finance's *Posting* screen** (`cost-of-goods-sold`
+  as a debit, `stock` as a credit, to the accounts of their choice); Finance needs no change for it.
+
 ## Stock counts
 
 A count starts for a warehouse or one location and copies what is held there (item, location, batch or serial number,
@@ -154,6 +176,7 @@ role and no accounts. Finance's posting rules (per company, screen *Posting* in 
 | `stock-receipt` | `stock` (in), `goods-received` (against it) |
 | `goods-received` | the same roles, for a receipt against a purchase order |
 | `stock-issue` | `stock` (out), `stock-issue` (against it) |
+| `goods-delivered` | `stock` (out), `cost-of-goods-sold` (against it), for an issue against a sales order |
 | `stock-adjustment` | `stock` (either way), `stock-adjustment` (against it) |
 | `stock-transfer` | only the warehouses' roles |
 
@@ -188,9 +211,10 @@ role and no accounts. Finance's posting rules (per company, screen *Posting* in 
 | `GET /stock/{company}/{warehouse}/{item}/locations`, `GET /stock/{company}/moves?warehouse=&item=&skip=&take=` | `erp-inventory.stock.read` |
 
 It publishes `erp-inventory.warehouse-changed.v1` (the warehouse with its locations), `.settings-changed.v1` and
-`.stock-posted.v1`, and `erp-inventory.order-receipt.v1` for receipts against an order. It
-handles `erp-masterdata.company-changed.v1`, `erp-masterdata.item-changed.v1`, `erp-purchasing.order-changed.v1` and
-`erp-purchasing.settings-changed.v1`.
+`.stock-posted.v1`, `erp-inventory.order-receipt.v1` for receipts against an order and `erp-inventory.order-delivery.v1` for
+deliveries against a sales order. It handles `erp-masterdata.company-changed.v1`, `erp-masterdata.item-changed.v1`,
+`erp-purchasing.order-changed.v1`, `erp-purchasing.settings-changed.v1` and `erp-sales.order-changed.v1`. The orders a
+delivery can name are `GET /sales-orders/{company}?customer=` and `GET /sales-orders/{company}/{number}` (`erp-inventory.stock.read`).
 
 ## MasterData
 

@@ -28,6 +28,7 @@ public static class ServiceConfigs
         services.AddIntegrationHandler<ItemChangedHandler>(InventoryEvents.ItemChanged);
         services.AddIntegrationHandler<OrderChangedHandler>(InventoryEvents.PurchasingOrderChanged);
         services.AddIntegrationHandler<PurchasingSettingsChangedHandler>(InventoryEvents.PurchasingSettingsChanged);
+        services.AddIntegrationHandler<SalesOrderChangedHandler>(InventoryEvents.SalesOrderChanged);
 
         services.AddMediatorSourceGen();
         return services;

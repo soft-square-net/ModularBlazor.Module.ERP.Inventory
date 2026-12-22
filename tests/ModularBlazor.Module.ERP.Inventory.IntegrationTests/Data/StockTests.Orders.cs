@@ -153,13 +153,13 @@ public sealed partial class StockTests
     }
 
     [Fact]
-    public async Task OnlyAReceiptNamesAnOrder()
+    public async Task OnlyAReceiptOrAnIssueNamesAnOrder()
     {
         await SeedOrderAsync("t-order7");
         await using var context = database.For("t-order7");
 
         var create = () => new Stock(context).Create.Handle(
-            new CreateStockDocumentCommand("HQ", StockKind.Issue, "W1", null, Day, null, null, [new StockLineInput("PEN", "MAIN", null, 1, null, OrderLine: 1)], "PO-2027-000001"), Ct).AsTask();
+            new CreateStockDocumentCommand("HQ", StockKind.Adjustment, "W1", null, Day, null, null, [new StockLineInput("PEN", "MAIN", null, 1, null, OrderLine: 1)], "PO-2027-000001"), Ct).AsTask();
 
         (await Should.ThrowAsync<DomainException>(create)).Message.ShouldContain("Only a receipt");
     }

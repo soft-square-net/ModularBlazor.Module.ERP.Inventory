@@ -67,7 +67,8 @@ public sealed record CreateStockDocumentCommand(
     : ICommand<Result<StockDocumentDto>>;
 
 public sealed class CreateStockDocumentHandler(
-    IRepository<StockDocument> documents, CompanyDirectory companies, StockPoster poster, IReadRepository<OrderCopy> orders, IAccessScopes access)
+    IRepository<StockDocument> documents, CompanyDirectory companies, StockPoster poster, IReadRepository<OrderCopy> orders, IReadRepository<SalesOrderCopy> salesOrders,
+    IAccessScopes access)
     : ICommandHandler<CreateStockDocumentCommand, Result<StockDocumentDto>>
 {
     public async ValueTask<Result<StockDocumentDto>> Handle(CreateStockDocumentCommand command, CancellationToken ct)
@@ -78,7 +79,12 @@ public sealed class CreateStockDocumentHandler(
 
         var lines = command.Lines;
         var orderNumber = string.IsNullOrWhiteSpace(command.Order) ? null : command.Order.Trim().ToUpperInvariant();
-        if (orderNumber is not null)
+        if (orderNumber is not null && command.Kind == StockKind.Issue)
+        {
+            if (await salesOrders.FirstOrDefaultAsync(new SalesOrderCopyByNumberSpec(found.Value.Code, orderNumber), ct) is null)
+                return Result<StockDocumentDto>.NotFound($"There is no order {orderNumber} in company {found.Value.Code}. Orders arrive when Sales approves them.");
+        }
+        else if (orderNumber is not null)
         {
             if (await orders.FirstOrDefaultAsync(new OrderCopyByNumberSpec(found.Value.Code, orderNumber), ct) is not { } order)
                 return Result<StockDocumentDto>.NotFound($"There is no order {orderNumber} in company {found.Value.Code}. Orders arrive when Purchasing approves them.");
@@ -108,7 +114,7 @@ public sealed class UpdateStockDocumentHandler(IRepository<StockDocument> docume
         if (document.Status != StockStatus.Draft) return Result<StockDocumentDto>.Conflict($"{document.Number ?? "The document"} is not a draft, so it cannot be changed.");
 
         var lines = command.Lines;
-        if (document.OrderNumber is { } orderNumber && await orders.FirstOrDefaultAsync(new OrderCopyByNumberSpec(document.CompanyCode, orderNumber), ct) is { } order)
+        if (document.Kind == StockKind.Receipt && document.OrderNumber is { } orderNumber && await orders.FirstOrDefaultAsync(new OrderCopyByNumberSpec(document.CompanyCode, orderNumber), ct) is { } order)
             lines = OrderReceipts.WithPrices(lines, order);
 
         document.Update(command.Warehouse, command.ToWarehouse, command.Date, command.Reference, command.Notes, lines);
@@ -144,7 +150,7 @@ public sealed record PostStockDocumentCommand(string Company, int Id, int Versio
 public sealed class PostStockDocumentHandler(
     IRepository<StockDocument> documents, IReadRepository<StockSettings> settings, IReadRepository<Warehouse> warehouses, CompanyDirectory companies,
     StockPoster poster, IStockStore store, IStockNumbers numbers, ITransactions transactions, IIntegrationEvents events, IAccessScopes access, TimeProvider clock,
-    IRepository<OrderCopy> orders, IReadRepository<OrderTolerance> tolerances)
+    IRepository<OrderCopy> orders, IReadRepository<OrderTolerance> tolerances, IRepository<SalesOrderCopy> salesOrders)
     : ICommandHandler<PostStockDocumentCommand, Result<StockDocumentDto>>
 {
     public async ValueTask<Result<StockDocumentDto>> Handle(PostStockDocumentCommand command, CancellationToken ct)
@@ -173,7 +179,14 @@ public sealed class PostStockDocumentHandler(
 
             // The order may have moved since the draft was checked (another receipt, a cancel): look again, inside the transaction.
             OrderCopy? order = null;
-            if (document.OrderNumber is { } orderNumber)
+            SalesOrderCopy? delivered = null;
+            if (document.OrderNumber is { } deliveryNumber && document.Kind == StockKind.Issue)
+            {
+                delivered = await salesOrders.FirstOrDefaultAsync(new SalesOrderCopyByNumberSpec(company, deliveryNumber), token);
+                if (delivered is null) return Result<StockDocumentDto>.NotFound($"There is no order {deliveryNumber} in company {company}.");
+                if (OrderDeliveries.Check(document, delivered) is { } because) return Result<StockDocumentDto>.Conflict(because);
+            }
+            else if (document.OrderNumber is { } orderNumber)
             {
                 order = await orders.FirstOrDefaultAsync(new OrderCopyByNumberSpec(company, orderNumber), token);
                 if (order is null) return Result<StockDocumentDto>.NotFound($"There is no order {orderNumber} in company {company}.");
@@ -195,6 +208,11 @@ public sealed class PostStockDocumentHandler(
                 OrderReceipts.Apply(order, document);
                 OrderReceipts.Publish(events, document, number, null);
             }
+            if (delivered is not null)
+            {
+                OrderDeliveries.Apply(delivered, document);
+                OrderDeliveries.Publish(events, document, number, null);
+            }
             LedgerRequests.Send(events, document, ledger.Value.Currency, store.Added.Select(m => (m.WarehouseCode, m.Value)), ledger.Value.Roles);
             await documents.UpdateAsync(document, token); // one SaveChanges: the document, its moves, levels and balances
             return StockDocumentDto.From(document);
@@ -211,7 +229,7 @@ public sealed record ReverseStockDocumentCommand(string Company, int Id, int Ver
 public sealed class ReverseStockDocumentHandler(
     IRepository<StockDocument> documents, IReadRepository<StockMove> moves, IReadRepository<StockSettings> settings, IReadRepository<Warehouse> warehouses,
     CompanyDirectory companies, StockPoster poster, IStockStore store, IStockNumbers numbers, ITransactions transactions, IIntegrationEvents events,
-    IAccessScopes access, TimeProvider clock, IRepository<OrderCopy> orders)
+    IAccessScopes access, TimeProvider clock, IRepository<OrderCopy> orders, IRepository<SalesOrderCopy> salesOrders)
     : ICommandHandler<ReverseStockDocumentCommand, Result<StockDocumentDto>>
 {
     public async ValueTask<Result<StockDocumentDto>> Handle(ReverseStockDocumentCommand command, CancellationToken ct)
@@ -253,9 +271,14 @@ public sealed class ReverseStockDocumentHandler(
             reversal.PostedReversal(values!);
             original.MarkReversed(number);
             StockEvents.Publish(events, reversal, number, original.Number, store);
-            if (original.OrderNumber is { } orderNumber)
+            if (original.OrderNumber is { } orderNumber && original.Kind == StockKind.Issue)
             {
-                if (await orders.FirstOrDefaultAsync(new OrderCopyByNumberSpec(company, orderNumber), token) is { } order) OrderReceipts.Apply(order, reversal);
+                if (await salesOrders.FirstOrDefaultAsync(new SalesOrderCopyByNumberSpec(company, orderNumber), token) is { } order) OrderDeliveries.Apply(order, reversal);
+                OrderDeliveries.Publish(events, reversal, number, original.Number);
+            }
+            else if (original.OrderNumber is { } purchaseNumber)
+            {
+                if (await orders.FirstOrDefaultAsync(new OrderCopyByNumberSpec(company, purchaseNumber), token) is { } order) OrderReceipts.Apply(order, reversal);
                 OrderReceipts.Publish(events, reversal, number, original.Number);
             }
             LedgerRequests.Send(events, reversal, ledger.Value.Currency, store.Added.Select(m => (m.WarehouseCode, m.Value)), ledger.Value.Roles);

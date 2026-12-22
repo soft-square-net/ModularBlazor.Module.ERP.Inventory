@@ -149,6 +149,8 @@
   "Difference": "Difference",
   "Count {0} started.": "Count {0} started.",
   "Approved.": "Approved.",
+  "Against sales order": "Against sales order",
+  "The lines are the order's; the stock goes out at cost. A line takes at most what is left to deliver.": "The lines are the order's; the stock goes out at cost. A line takes at most what is left to deliver.",
   "Against purchase order": "Against purchase order",
   "No order": "No order",
   "Order line": "Order line",

@@ -36,6 +36,7 @@ public sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> opti
     public DbSet<StockCount> StockCounts => Set<StockCount>();
     public DbSet<OrderCopy> PurchaseOrders => Set<OrderCopy>();
     public DbSet<OrderTolerance> PurchaseTolerances => Set<OrderTolerance>();
+    public DbSet<SalesOrderCopy> SalesOrders => Set<SalesOrderCopy>();
 
     protected override void ConfigureModel(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());

@@ -149,6 +149,8 @@
   "Difference": "الفرق",
   "Count {0} started.": "بدأ الجرد {0}.",
   "Approved.": "تم الاعتماد.",
+  "Against sales order": "على أمر بيع",
+  "The lines are the order's; the stock goes out at cost. A line takes at most what is left to deliver.": "بنود الأمر نفسها، وتخرج البضاعة بتكلفتها. يأخذ البند على الأكثر ما تبقى للتسليم.",
   "Against purchase order": "مقابل أمر شراء",
   "No order": "بدون أمر",
   "Order line": "سطر الأمر",

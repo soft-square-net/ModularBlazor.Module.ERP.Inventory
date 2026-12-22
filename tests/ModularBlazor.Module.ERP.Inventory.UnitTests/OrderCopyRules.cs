@@ -75,12 +75,13 @@ public sealed class OrderCopyRules
     }
 
     [Fact]
-    public void OnlyAReceiptAgainstAnOrderHasOrderLines()
+    public void OnlyADocumentAgainstAnOrderHasOrderLines()
     {
         Should.Throw<DomainException>(() => StockDocument.Create(StockKind.Receipt, "HQ", "W1", null, new DateOnly(2027, 3, 15), null, null, [Input(1)], "mona"))
-            .Message.ShouldContain("only a receipt against an order");
-        Should.Throw<DomainException>(() => StockDocument.Create(StockKind.Issue, "HQ", "W1", null, new DateOnly(2027, 3, 15), null, null, [new("PEN", "MAIN", null, 1, null)], "mona", "PO-1"))
+            .Message.ShouldContain("only a document against an order");
+        Should.Throw<DomainException>(() => StockDocument.Create(StockKind.Adjustment, "HQ", "W1", null, new DateOnly(2027, 3, 15), null, null, [new("PEN", "MAIN", null, 1, null)], "mona", "PO-1"))
             .Message.ShouldContain("Only a receipt");
+        StockDocument.Create(StockKind.Issue, "HQ", "W1", null, new DateOnly(2027, 3, 15), null, null, [new("PEN", "MAIN", null, 2, null, OrderLine: 1)], "mona", "SO-1").OrderNumber.ShouldBe("SO-1"); // a delivery
     }
 
     [Fact]

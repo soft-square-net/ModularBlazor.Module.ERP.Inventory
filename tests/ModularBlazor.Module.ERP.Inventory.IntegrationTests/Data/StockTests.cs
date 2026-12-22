@@ -46,11 +46,11 @@ public sealed partial class StockTests(PostgreSqlDatabase database) : IClassFixt
         public List<(string Type, object Data)> Published => _events.Published;
 
         public StockPoster Poster => new(new EfRepository<ItemCopy>(context), new EfRepository<Warehouse>(context), new EfRepository<StockBalance>(context), _store,
-            new EfRepository<OrderCopy>(context), new EfRepository<OrderTolerance>(context));
+            new EfRepository<OrderCopy>(context), new EfRepository<OrderTolerance>(context), new EfRepository<SalesOrderCopy>(context));
 
         public CreateStockDocumentHandler Create => new(new EfRepository<StockDocument>(context),
             new CompanyDirectory(new EfRepository<CompanyCopy>(context), new NoCompanies()), Poster,
-            new EfRepository<OrderCopy>(context), new Caller(user));
+            new EfRepository<OrderCopy>(context), new EfRepository<SalesOrderCopy>(context), new Caller(user));
 
         public UpdateStockDocumentHandler Update => new(new EfRepository<StockDocument>(context), Poster, new EfRepository<OrderCopy>(context));
 
@@ -60,11 +60,11 @@ public sealed partial class StockTests(PostgreSqlDatabase database) : IClassFixt
 
         public PostStockDocumentHandler Post => new(new EfRepository<StockDocument>(context), new EfRepository<StockSettings>(context),
             new EfRepository<Warehouse>(context), Companies, Poster, _store, new StockNumbers(context), new Transactions(context), _events, new Caller(user),
-            TimeProvider.System, new EfRepository<OrderCopy>(context), new EfRepository<OrderTolerance>(context));
+            TimeProvider.System, new EfRepository<OrderCopy>(context), new EfRepository<OrderTolerance>(context), new EfRepository<SalesOrderCopy>(context));
 
         public ReverseStockDocumentHandler Reverse => new(new EfRepository<StockDocument>(context), new EfRepository<StockMove>(context),
             new EfRepository<StockSettings>(context), new EfRepository<Warehouse>(context), Companies, Poster, _store, new StockNumbers(context),
-            new Transactions(context), _events, new Caller(user), TimeProvider.System, new EfRepository<OrderCopy>(context));
+            new Transactions(context), _events, new Caller(user), TimeProvider.System, new EfRepository<OrderCopy>(context), new EfRepository<SalesOrderCopy>(context));
 
         public RetryLedgerHandler Retry => new(new EfRepository<StockDocument>(context), new EfRepository<StockMove>(context),
             new EfRepository<Warehouse>(context), Companies, _events);

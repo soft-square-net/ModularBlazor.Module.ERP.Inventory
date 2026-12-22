@@ -111,15 +111,15 @@
         <label class="iv-field">@L["Reference"]<input id="iv-reference" class="mud-input-slot" dir="auto" maxlength="100" @bind="_reference" disabled="@(!Editable)" /></label>
         <label class="iv-field iv-grow">@L["Notes"]<input id="iv-notes" class="mud-input-slot" dir="auto" maxlength="500" @bind="_notes" disabled="@(!Editable)" /></label>
       </div>
-      @if (_kind == StockKind.Receipt && (_doc is null || _doc.OrderNumber is not null))
+      @if (_kind is StockKind.Receipt or StockKind.Issue && (_doc is null || _doc.OrderNumber is not null))
       {
         <div class="iv-entry-head">
-          <label class="iv-field">@L["Against purchase order"]
+          <label class="iv-field">@(_kind == StockKind.Issue ? L["Against sales order"] : L["Against purchase order"])
             <select id="iv-order" class="mud-input-slot" value="@_order" @onchange="ChooseOrderAsync" disabled="@(_doc is not null || Busy)">
               <option value="">@L["No order"]</option>
               @foreach (var o in _orders)
               {
-                <option value="@o.Number">@($"{o.Number} - {o.SupplierCode}")</option>
+                <option value="@o.Number">@($"{o.Number} - {o.Party}")</option>
               }
               @if (_doc?.OrderNumber is { } named && _orders.All(o => o.Number != named))
               {
@@ -130,7 +130,9 @@
         </div>
         @if (_order.Length > 0)
         {
-          <p id="iv-order-note" class="mud-typography mud-typography-caption iv-muted">@L["The lines are the order's; the cost is the order's price. A line takes at most what is left to receive."]</p>
+          <p id="iv-order-note" class="mud-typography mud-typography-caption iv-muted">@(_kind == StockKind.Issue
+            ? L["The lines are the order's; the stock goes out at cost. A line takes at most what is left to deliver."]
+            : L["The lines are the order's; the cost is the order's price. A line takes at most what is left to receive."])</p>
         }
       }
       @if (_kind == StockKind.Issue || (_kind == StockKind.Transfer))
@@ -270,7 +272,7 @@
   private bool _confirmDelete;
   private bool _confirmReverse;
   private string _order = "";
-  private List<OrderSummary> _orders = [];
+  private List<(string Number, string Party)> _orders = [];
 
   private bool Editable => _doc is null || _doc.Status == StockStatus.Draft;
 
@@ -398,17 +400,35 @@
   private Task StartNewAsync(StockKind kind) => RunAsync(async () =>
   {
     _order = "";
-    _orders = kind == StockKind.Receipt ? [.. await Api.ListReceivableOrdersAsync(_company, null)] : [];
+    _orders = kind switch
+    {
+      StockKind.Receipt => [.. (await Api.ListReceivableOrdersAsync(_company, null)).Select(o => (o.Number, o.SupplierCode))],
+      StockKind.Issue => [.. (await Api.ListDeliverableOrdersAsync(_company, null)).Select(o => (o.Number, o.CustomerCode))],
+      _ => []
+    };
     Show(null, kind);
   });
 
-  /// <summary>Fills the lines from the order: what is left to receive on each, at the order's price.</summary>
+  /// <summary>Fills the lines from the order: what is left to receive on each, at the order's price (a delivery: what is left to deliver, the stock going out at cost).</summary>
   private Task ChooseOrderAsync(ChangeEventArgs e) => RunAsync(async () =>
   {
     _order = e.Value?.ToString() ?? "";
     if (_order.Length == 0) { _rows = []; _key++; return; }
-    var order = await Api.GetOrderAsync(_company, _order);
     var place = (_warehouses.FirstOrDefault(w => w.Code == _warehouse)?.Locations ?? []).FirstOrDefault(l => l.IsActive)?.Code ?? "";
+    if (_kind == StockKind.Issue)
+    {
+      var sale = await Api.GetSalesOrderAsync(_company, _order);
+      _rows =
+      [
+        .. sale.Lines.Where(l => l.Remaining > 0).Select(l =>
+          new DocumentLine { Id = l.LineNumber.ToString(CultureInfo.InvariantCulture) }
+            .With("item", l.ItemCode).With("location", place).With("orderLine", l.LineNumber.ToString(CultureInfo.InvariantCulture))
+            .With("quantity", l.Remaining.ToString("0.####", CultureInfo.InvariantCulture)))
+      ];
+      _key++;
+      return;
+    }
+    var order = await Api.GetOrderAsync(_company, _order);
     _rows =
     [
       .. order.Lines.Where(l => l.Quantity - l.ReceivedQuantity > 0).Select(l =>
