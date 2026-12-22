@@ -94,8 +94,10 @@ documents screen, which fills the lines with what is left on each). Inventory ke
   moves. Reversing the receipt publishes the same event with negative quantities and takes the quantity back.
 - Finance gets the receipt as document type **`goods-received`** (not `stock-receipt`): `stock` in, `goods-received`
   (*goods received, not invoiced*) against it, until the supplier's bill clears it (G8). **The accountant adds the rules for
-  `goods-received` in Finance's *Posting* screen** (`stock` as a debit, `goods-received` as a credit, to the accounts of
-  their choice).
+  `goods-received` in Finance's *Posting* screen** (**both as a debit**, to the accounts of their choice: the request carries signed amounts, `stock` positive and `goods-received`
+  negative, and a negative amount takes the other side, so the second one is booked as a credit. A rule written as a credit for it
+  is refused as *unbalanced*; found by running the suite playground, 2026-12-22).
+  A plain receipt (no order) is the document type `stock-receipt`, with the same two roles and the same rule.
 
 ## Delivering against a sales order
 
@@ -119,7 +121,7 @@ screen, which fills the lines with what is left to deliver). Inventory keeps a c
   refused when it would leave fewer goods delivered than invoiced ("Credit the invoice first").
 - Finance gets the delivery as document type **`goods-delivered`** (not `stock-issue`): `stock` out, `cost-of-goods-sold`
   against it. **The accountant adds the rules for `goods-delivered` in Finance's *Posting* screen** (`cost-of-goods-sold`
-  as a debit, `stock` as a credit, to the accounts of their choice); Finance needs no change for it.
+  and `stock`, **both as a debit**: `stock` goes out as a negative amount, which takes the credit side; see the receipt above); Finance needs no change for it.
 
 ## Customer returns (G13)
 
@@ -132,7 +134,7 @@ delivered cost, never the typed one).
 - Sales is told with the delivery event, negative quantities: its delivered quantity goes down and an order that closed by
   delivery reopens. Reversing a return takes the goods out again; it needs no credit note.
 - Finance gets the document type **`goods-returned`**: `stock` in, `cost-of-goods-sold` taken back against it. **The accountant
-  adds the rules for `goods-returned`** (`stock` as a debit, `cost-of-goods-sold` as a credit). The stock value report's
+  adds the rules for `goods-returned`** (`stock` and `cost-of-goods-sold`, both as a debit: the amount taken back is negative). The stock value report's
   goods-received figure leaves returns out.
 
 ## Stock counts
