@@ -3,7 +3,7 @@
   "info": {
     "title": "Inventory",
     "description": "ERP inventory: each company's warehouses and their locations, stock settings, and the items stock is kept for.",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "servers": [
     {
@@ -1619,6 +1619,54 @@
         }
       }
     },
+    "/api/erp-inventory/replay/{company}": {
+      "post": {
+        "tags": [
+          "Inventory"
+        ],
+        "operationId": "Inventory_ReplayEvents",
+        "parameters": [
+          {
+            "name": "company",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0
+            }
+          },
+          {
+            "name": "take",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayEventsResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/erp-inventory/items": {
       "get": {
         "tags": [
@@ -2177,6 +2225,31 @@
             "items": {
               "$ref": "#/components/schemas/OrderLineView"
             }
+          }
+        }
+      },
+      "ReplayEventsResult": {
+        "required": [
+          "stockDocuments",
+          "orderDeliveries",
+          "next"
+        ],
+        "type": "object",
+        "properties": {
+          "stockDocuments": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "orderDeliveries": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "next": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
           }
         }
       },

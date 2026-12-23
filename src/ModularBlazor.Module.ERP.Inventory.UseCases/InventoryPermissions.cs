@@ -11,6 +11,7 @@ public static class InventoryPermissions
     public const string StockRead = "erp-inventory.stock.read";
     public const string StockWrite = "erp-inventory.stock.write";
     public const string StockPost = "erp-inventory.stock.post";
+    public const string Replay = "erp-inventory.replay";
 
     public static IReadOnlyList<PermissionDefinition> All { get; } =
     [
@@ -22,6 +23,7 @@ public static class InventoryPermissions
         new(ItemsSync, "Bring in the items MasterData made before Inventory was installed"),
         new(StockRead, "View stock on hand, stock moves and stock documents"),
         new(StockWrite, "Write and remove draft stock documents, and start, count and close stock counts"),
-        new(StockPost, "Post and reverse stock documents, and approve stock counts") { BlockedWhileActing = true }
+        new(StockPost, "Post and reverse stock documents, and approve stock counts") { BlockedWhileActing = true },
+        new(Replay, "Send the events of posted stock documents again, to bring a module that joined later up to date") { BlockedWhileActing = true }
     ];
 }

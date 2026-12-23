@@ -384,6 +384,13 @@ public sealed class StockDocumentSpec : SingleResultSpecification<StockDocument>
     public StockDocumentSpec(string companyCode, int id) => Query.Where(d => d.CompanyCode == companyCode && d.Id == id);
 }
 
+/// <summary>A company's posted documents with an id above <paramref name="afterId"/>, oldest first: a page of a replay. Drafts never left the module and are not in it.</summary>
+public sealed class PostedDocumentsAfterSpec : Specification<StockDocument>
+{
+    public PostedDocumentsAfterSpec(string companyCode, int afterId, int take) =>
+        Query.Where(d => d.CompanyCode == companyCode && d.Status == StockStatus.Posted && d.Id > afterId).OrderBy(d => d.Id).Take(take).AsNoTracking();
+}
+
 /// <summary>A company's documents, newest first.</summary>
 public sealed class StockDocumentPageSpec : Specification<StockDocument>
 {

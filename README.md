@@ -210,6 +210,23 @@ role and no accounts. Finance's posting rules (per company, screen *Posting* in 
 - A document with nothing to book (no value, or a transfer within one role) sends nothing and shows no status. Documents
   posted before this slice were never sent.
 
+## Sending the events again (replay)
+
+A module that joins later (Reporting) has never heard of the stock documents posted before it subscribed, and the past
+events cannot be read back: the platform deletes sent outbox rows after a week. `POST /replay/{company}` (permission
+`erp-inventory.replay`, not given to someone acting as another user) sends them again, built from what is stored now by
+the same code that builds them when a document is posted or reversed:
+
+- `erp-inventory.stock-posted.v1` for every **posted** document (a receipt, an issue, an adjustment, a transfer, a reversal) with the moves it wrote;
+- `erp-inventory.order-delivery.v1` for every delivery against a Sales order, customer return and reversal of either.
+
+A draft never left the module and is not sent. Receipts against a Purchasing order (`erp-inventory.order-receipt.v1`) are
+not sent: no module that joins late reads them. It goes by page: `?after=` (the last document id of the previous page,
+0 to start) and `?take=` (default 1000, at most 5000); the answer is `{ stockDocuments, orderDeliveries, next }`, and
+`next` goes in `after` until it is null. Sending twice is safe: Reporting keeps a document once (and fills the value of one
+it held without a value), and Sales records a delivery once and publishes its order again only when the delivery was new.
+Nothing but the outbox is written; documents, moves and numbers do not change.
+
 ## The API (under `/api/erp-inventory`)
 
 | Route | Permission |
@@ -221,6 +238,7 @@ role and no accounts. Finance's posting rules (per company, screen *Posting* in 
 | `PUT /settings/{company}` | `erp-inventory.settings.write` |
 | `GET /items?search=&stockableOnly=&page=&pageSize=` | `erp-inventory.items.read` |
 | `POST /items/sync` | `erp-inventory.items.sync` |
+| `POST /replay/{company}?after=&take=` (send the posted documents' events again) | `erp-inventory.replay` |
 | `GET /documents/{company}?kind=&status=&warehouse=&skip=&take=`, `GET /documents/{company}/{id}` | `erp-inventory.stock.read` |
 | `POST /documents/{company}`, `PUT /documents/{company}/{id}`, `DELETE /documents/{company}/{id}?version=` | `erp-inventory.stock.write` |
 | `POST /documents/{company}/{id}/post`, `POST /documents/{company}/{id}/reverse`, `POST /documents/{company}/{id}/ledger` (send again) | `erp-inventory.stock.post` |

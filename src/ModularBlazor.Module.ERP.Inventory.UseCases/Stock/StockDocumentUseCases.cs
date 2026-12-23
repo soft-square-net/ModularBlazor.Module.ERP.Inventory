@@ -214,7 +214,7 @@ public sealed class PostStockDocumentHandler(
             if (stopped is not null) return stopped.ToResult<StockDocumentDto>();
 
             document.Post(number, access.UserId, at, values!);
-            StockEvents.Publish(events, document, number, null, store);
+            StockEvents.Publish(events, document, number, null, store.Added);
             if (order is not null)
             {
                 OrderReceipts.Apply(order, document);
@@ -287,7 +287,7 @@ public sealed class ReverseStockDocumentHandler(
 
             reversal.PostedReversal(values!);
             original.MarkReversed(number);
-            StockEvents.Publish(events, reversal, number, original.Number, store);
+            StockEvents.Publish(events, reversal, number, original.Number, store.Added);
             if (original.OrderNumber is { } orderNumber && original.AgainstSalesOrder)
             {
                 if (await salesOrders.FirstOrDefaultAsync(new SalesOrderCopyByNumberSpec(company, orderNumber), token) is { } order) OrderDeliveries.Apply(order, reversal);
@@ -319,10 +319,12 @@ internal sealed record LedgerFacts(string Currency, IReadOnlyDictionary<string, 
 
 internal static class StockEvents
 {
-    /// <summary>The event carries what the moves wrote, read back from the tracked moves of this posting.</summary>
-    public static void Publish(IIntegrationEvents events, StockDocument document, string number, string? reverses, IStockStore store)
+    /// <summary>
+    /// The event carries what the moves wrote: the tracked moves of this posting, or (a replay) the moves stored for the document.
+    /// </summary>
+    public static void Publish(IIntegrationEvents events, StockDocument document, string number, string? reverses, IEnumerable<StockMove> written)
     {
-        var moved = store.Added.Select(m => new StockMoved(m.LineNumber, m.ItemCode, m.WarehouseCode, m.LocationCode, m.Quantity, m.Value)).ToList();
+        var moved = written.Select(m => new StockMoved(m.LineNumber, m.ItemCode, m.WarehouseCode, m.LocationCode, m.Quantity, m.Value)).ToList();
         events.Publish(InventoryEvents.StockPosted,
             new StockPosted(document.CompanyCode, document.Kind.ToString(), number, document.Date, document.WarehouseCode, document.ToWarehouseCode, reverses, moved),
             $"stock:{document.CompanyCode}:{number}");

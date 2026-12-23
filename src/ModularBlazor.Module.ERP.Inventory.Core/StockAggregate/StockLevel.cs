@@ -220,6 +220,13 @@ public sealed class StockMovesCountSpec : Specification<StockMove>
     }
 }
 
+/// <summary>The moves several documents wrote, in the order they were written (a replay reads a page of documents at once).</summary>
+public sealed class MovesOfDocumentsSpec : Specification<StockMove>
+{
+    public MovesOfDocumentsSpec(string companyCode, IReadOnlyCollection<int> documentIds) =>
+        Query.Where(m => m.CompanyCode == companyCode && documentIds.Contains(m.DocumentId)).OrderBy(m => m.Id).AsNoTracking();
+}
+
 /// <summary>The moves a document wrote, in line order.</summary>
 public sealed class DocumentMovesSpec : Specification<StockMove>
 {
