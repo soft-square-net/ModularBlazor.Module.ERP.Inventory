@@ -198,6 +198,8 @@ role and no accounts. Finance's posting rules (per company, screen *Posting* in 
 | `goods-returned` | `stock` (in), `cost-of-goods-sold` (taken back), for a receipt against a sales order (a customer return) |
 | `stock-adjustment` | `stock` (either way), `stock-adjustment` (against it) |
 | `stock-transfer` | only the warehouses' roles |
+| `production-issue` | `stock` (out), `work-in-progress` (against it), materials issued to a Manufacturing work order |
+| `production-receipt` | `stock` (in), `work-in-progress` (against it), finished goods received from a work order |
 
 - A warehouse's **ledger role** (default `stock`, set on the Warehouses screen) is the role of its stock. Warehouses with
   one role share an account, so a transfer between them sends nothing; give a warehouse its own role (say `stock-branch`)
@@ -210,6 +212,25 @@ role and no accounts. Finance's posting rules (per company, screen *Posting* in 
 - A document with nothing to book (no value, or a transfer within one role) sends nothing and shows no status. Documents
   posted before this slice were never sent.
 
+## Production moves for Manufacturing (M3)
+
+Manufacturing never keeps stock: it asks. `erp-manufacturing.issue-requested.v1` (the work order's number, a request id, a
+warehouse, a date, the components and quantities) and `erp-manufacturing.receipt-requested.v1` (the same with the finished
+item, its quantity, the unit cost Manufacturing worked out and, for a tracked item, the batch with expiry or the serial
+numbers) each make **one stock document** of this module, posted at once: an **issue** takes the components out of the
+warehouse's `MAIN` location at the average cost (the batches that expire first and the oldest serial numbers, unless named),
+a **receipt** brings the finished goods in at the cost sent. The document carries the work order's number (its reference and
+`productionOrder`), is numbered like any other (`ISS-`, `RCV-`), and goes to Finance under the document types
+`production-issue` and `production-receipt` (table above), so the accountant's posting rules tell them from a plain issue
+or receipt.
+
+Each request is answered once with `erp-inventory.production-answered.v1`: posted (the document number and what each move
+was worth, with its batch or serial number) or refused (the reason in English: not enough stock, no such item, a tracked item
+without its batch, a warehouse that is not active). **A refused request leaves nothing behind**: no document, no moves, no
+change of levels. The request id is kept, so the same request sent again (delivery is at least once) is answered again with
+the same answer and never posted twice. A reversal of a production document (the Stock documents screen) is a document of its own
+with the same production type and the opposite amounts; Manufacturing does not hear of it yet (M4).
+
 ## Sending the events again (replay)
 
 A module that joins later (Reporting) has never heard of the stock documents posted before it subscribed, and the past
@@ -218,11 +239,12 @@ events cannot be read back: the platform deletes sent outbox rows after a week. 
 the same code that builds them when a document is posted or reversed:
 
 - `erp-inventory.stock-posted.v1` for every **posted** document (a receipt, an issue, an adjustment, a transfer, a reversal) with the moves it wrote;
-- `erp-inventory.order-delivery.v1` for every delivery against a Sales order, customer return and reversal of either.
+- `erp-inventory.order-delivery.v1` for every delivery against a Sales order, customer return and reversal of either;
+- `erp-inventory.warehouse-changed.v1` for every warehouse of the company, with its locations (on the first page, `after` 0), so a module added later (Manufacturing) learns them.
 
 A draft never left the module and is not sent. Receipts against a Purchasing order (`erp-inventory.order-receipt.v1`) are
 not sent: no module that joins late reads them. It goes by page: `?after=` (the last document id of the previous page,
-0 to start) and `?take=` (default 1000, at most 5000); the answer is `{ stockDocuments, orderDeliveries, next }`, and
+0 to start) and `?take=` (default 1000, at most 5000); the answer is `{ stockDocuments, orderDeliveries, next, warehouses }`, and
 `next` goes in `after` until it is null. Sending twice is safe: Reporting keeps a document once (and fills the value of one
 it held without a value), and Sales records a delivery once and publishes its order again only when the delivery was new.
 Nothing but the outbox is written; documents, moves and numbers do not change.

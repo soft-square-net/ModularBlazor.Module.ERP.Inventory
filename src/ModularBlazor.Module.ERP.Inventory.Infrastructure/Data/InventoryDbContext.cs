@@ -33,6 +33,7 @@ public sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> opti
     public DbSet<StockBalance> StockBalances => Set<StockBalance>();
     public DbSet<StockMove> StockMoves => Set<StockMove>();
     public DbSet<StockCounter> StockCounters => Set<StockCounter>();
+    public DbSet<ProductionRequest> ProductionRequests => Set<ProductionRequest>();
     public DbSet<StockCount> StockCounts => Set<StockCount>();
     public DbSet<OrderCopy> PurchaseOrders => Set<OrderCopy>();
     public DbSet<OrderTolerance> PurchaseTolerances => Set<OrderTolerance>();

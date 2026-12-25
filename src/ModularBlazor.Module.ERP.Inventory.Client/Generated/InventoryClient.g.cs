@@ -4074,6 +4074,9 @@ namespace ModularBlazor.Module.ERP.Inventory.Client
         [System.Text.Json.Serialization.JsonPropertyName("next")]
         public int? Next { get; set; } = default!;
 
+        [System.Text.Json.Serialization.JsonPropertyName("warehouses")]
+        public int? Warehouses { get; set; } = 0;
+
         private System.Collections.Generic.IDictionary<string, object>? _additionalProperties;
 
         [System.Text.Json.Serialization.JsonExtensionData]

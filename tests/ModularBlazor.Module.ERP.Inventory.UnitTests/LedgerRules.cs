@@ -130,4 +130,14 @@ public sealed class LedgerRules
     public void ADraftIsNotSentToFinance() =>
         Should.Throw<DomainException>(() => StockDocument.Create(StockKind.Receipt, "HQ", "W1", null, new DateOnly(2027, 3, 15), null, null,
             [new("PEN", "MAIN", null, 1, 5m)], "mona").SendToLedger());
+
+    [Fact]
+    public void ProductionDocumentsBookAgainstWorkInProgressWhichBothDirectionsShare()
+    {
+        LedgerRequests.CounterRole(StockKind.Issue, production: true).ShouldBe("work-in-progress");
+        LedgerRequests.CounterRole(StockKind.Receipt, production: true).ShouldBe("work-in-progress");
+
+        LedgerRequests.Lines(StockKind.Issue, [("W1", -30m)], Role, production: true).Select(l => (l.Role, l.Amount)).ShouldBe([("stock", -30m), ("work-in-progress", 30m)]);
+        LedgerRequests.Lines(StockKind.Receipt, [("W1", 90m)], Role, production: true).Select(l => (l.Role, l.Amount)).ShouldBe([("stock", 90m), ("work-in-progress", -90m)]);
+    }
 }

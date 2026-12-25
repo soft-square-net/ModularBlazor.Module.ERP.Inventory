@@ -305,6 +305,67 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Orac
                     b.ToTable("erp_inventory_stock_settings", (string)null);
                 });
 
+            modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.StockAggregate.ProductionRequest", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("NUMBER(10)");
+
+                    OraclePropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Answer")
+                        .IsRequired()
+                        .HasColumnType("NVARCHAR2(2000)");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
+
+                    b.Property<string>("CompanyCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("NVARCHAR2(20)");
+
+                    b.Property<string>("DocumentNumber")
+                        .HasMaxLength(40)
+                        .HasColumnType("NVARCHAR2(40)");
+
+                    b.Property<bool>("IsPosted")
+                        .HasColumnType("BOOLEAN");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("NVARCHAR2(10)");
+
+                    b.Property<string>("OrderNumber")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("NVARCHAR2(40)");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("NVARCHAR2(500)");
+
+                    b.Property<string>("RequestId")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("NVARCHAR2(80)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("NVARCHAR2(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "CompanyCode", "RequestId")
+                        .IsUnique();
+
+                    b.ToTable("erp_inventory_production_requests", (string)null);
+                });
+
             modelBuilder.Entity("ModularBlazor.Module.ERP.Inventory.Core.StockAggregate.StockBalance", b =>
                 {
                     b.Property<int>("Id")
@@ -551,6 +612,10 @@ namespace ModularBlazor.Module.ERP.Inventory.Infrastructure.Data.Migrations.Orac
                     b.Property<string>("PostedBy")
                         .HasMaxLength(200)
                         .HasColumnType("NVARCHAR2(200)");
+
+                    b.Property<string>("ProductionOrder")
+                        .HasMaxLength(40)
+                        .HasColumnType("NVARCHAR2(40)");
 
                     b.Property<string>("Reference")
                         .HasMaxLength(100)

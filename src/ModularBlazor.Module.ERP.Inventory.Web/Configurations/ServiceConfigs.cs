@@ -19,6 +19,7 @@ public static class ServiceConfigs
         services.AddInfrastructureServices();
         services.AddScoped<CompanyDirectory>();
         services.AddScoped<StockPoster>();
+        services.AddScoped<ProductionRequestProcessor>();
         services.TryAddSingleton(TimeProvider.System);
 
         // Integration event handlers, by pattern; the same patterns are the manifest's Subscriptions.
@@ -29,6 +30,8 @@ public static class ServiceConfigs
         services.AddIntegrationHandler<OrderChangedHandler>(InventoryEvents.PurchasingOrderChanged);
         services.AddIntegrationHandler<PurchasingSettingsChangedHandler>(InventoryEvents.PurchasingSettingsChanged);
         services.AddIntegrationHandler<SalesOrderChangedHandler>(InventoryEvents.SalesOrderChanged);
+        services.AddIntegrationHandler<ProductionIssueRequestedHandler>(InventoryEvents.ProductionIssueRequested);
+        services.AddIntegrationHandler<ProductionReceiptRequestedHandler>(InventoryEvents.ProductionReceiptRequested);
 
         services.AddMediatorSourceGen();
         return services;

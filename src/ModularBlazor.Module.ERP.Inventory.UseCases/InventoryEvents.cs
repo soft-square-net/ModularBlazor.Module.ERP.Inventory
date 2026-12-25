@@ -23,8 +23,13 @@ public static class InventoryEvents
     /// <summary>Sales' orders, to deliver goods against them.</summary>
     public const string SalesOrderChanged = "erp-sales.order-changed.v1";
 
+    /// <summary>Manufacturing's requests to move stock for a work order, and this module's answer to each.</summary>
+    public const string ProductionIssueRequested = "erp-manufacturing.issue-requested.v1";
+    public const string ProductionReceiptRequested = "erp-manufacturing.receipt-requested.v1";
+    public const string ProductionAnswered = "erp-inventory.production-answered.v1";
+
     /// <summary>The patterns this module handles (the manifest's <c>Subscriptions</c>).</summary>
-    public static IReadOnlyList<string> Subscriptions { get; } = [CompanyChanged, ItemChanged, PurchasingOrderChanged, PurchasingSettingsChanged, SalesOrderChanged, EntryPosted, PostingRejected];
+    public static IReadOnlyList<string> Subscriptions { get; } = [CompanyChanged, ItemChanged, PurchasingOrderChanged, PurchasingSettingsChanged, SalesOrderChanged, ProductionIssueRequested, ProductionReceiptRequested, EntryPosted, PostingRejected];
 
     /// <summary>Finance's answers to this module's posting requests; the module's id is on the document of each.</summary>
     public const string EntryPosted = "erp-finance.entry-posted.v1";
@@ -84,3 +89,25 @@ public sealed record OrderDeliveryLine(int OrderLine, string ItemCode, decimal Q
 /// <paramref name="Reverses"/>) a delivery was reversed. <c>UnitCost</c> is what the stock went out at.
 /// </summary>
 public sealed record OrderDeliveryPosted(string CompanyCode, string OrderNumber, string DocumentNumber, string? Reverses, IReadOnlyList<OrderDeliveryLine> Lines);
+
+/// <summary>One component Manufacturing wants taken out for a work order. A batch or serial numbers may be named; otherwise the batches that expire first and the oldest serial numbers go.</summary>
+public sealed record ProductionIssueLine(string ItemCode, decimal Quantity, string? Batch = null, string? Serials = null);
+
+/// <summary><c>erp-manufacturing.issue-requested.v1</c>: take these components out of the warehouse for the work order, at the average cost.</summary>
+public sealed record ProductionIssueRequested(string CompanyCode, string RequestId, string OrderNumber, string WarehouseCode, DateOnly Date, IReadOnlyList<ProductionIssueLine> Lines);
+
+/// <summary>The finished goods Manufacturing wants received, at a unit cost it worked out. A tracked item names its batch (with expiry) or serial numbers.</summary>
+public sealed record ProductionReceiptLine(string ItemCode, decimal Quantity, decimal UnitCost, string? Batch = null, DateOnly? Expiry = null, string? Serials = null);
+
+/// <summary><c>erp-manufacturing.receipt-requested.v1</c>: receive these finished goods into the warehouse for the work order.</summary>
+public sealed record ProductionReceiptRequested(string CompanyCode, string RequestId, string OrderNumber, string WarehouseCode, DateOnly Date, IReadOnlyList<ProductionReceiptLine> Lines);
+
+/// <summary>What one move was worth, as a positive number (an issue's moves are taken out, a receipt's come in). <c>Lot</c> is the batch or serial number, empty for an untracked item.</summary>
+public sealed record ProductionMoved(string ItemCode, string Lot, decimal Quantity, decimal Value);
+
+/// <summary>
+/// <c>erp-inventory.production-answered.v1</c>: the answer to a request, once per request (sent again if the request comes again).
+/// <c>Posted</c> false means refused, with the reason in English, and nothing moved.
+/// </summary>
+public sealed record ProductionAnswered(
+    string CompanyCode, string RequestId, string OrderNumber, string Kind, bool Posted, string? DocumentNumber, string? Reason, IReadOnlyList<ProductionMoved> Moves);

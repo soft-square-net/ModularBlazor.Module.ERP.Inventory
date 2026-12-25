@@ -67,6 +67,9 @@ public interface IStockStore
 
     /// <summary>The moves added since this store was made: what the posting being saved wrote.</summary>
     IReadOnlyList<Core.StockAggregate.StockMove> Added { get; }
+
+    /// <summary>Forgets everything read and changed since <see cref="LoadAsync"/>, in the context too: a document that stopped halfway leaves nothing behind.</summary>
+    void Discard();
 }
 
 internal static class Stale

@@ -7,8 +7,9 @@ namespace ModularBlazor.Module.ERP.Inventory.UseCases.Stock;
 
 /// <param name="StockDocuments">How many <c>erp-inventory.stock-posted.v1</c> events were sent again (one per posted document, reversals included).</param>
 /// <param name="OrderDeliveries">How many <c>erp-inventory.order-delivery.v1</c> events were sent again (deliveries, customer returns and their reversals).</param>
+/// <param name="Warehouses">How many <c>erp-inventory.warehouse-changed.v1</c> events were sent again (the first page only: every warehouse of the company, so a module added later learns them).</param>
 /// <param name="Next">Send it as <c>after</c> to continue: there may be more documents. Null: the company's last posted document was reached.</param>
-public sealed record ReplayEventsResult(int StockDocuments, int OrderDeliveries, int? Next);
+public sealed record ReplayEventsResult(int StockDocuments, int OrderDeliveries, int? Next, int Warehouses = 0);
 
 /// <summary>
 /// Sends the events of a company's posted stock documents again, built from what is stored now by the same code that builds them
@@ -20,7 +21,8 @@ public sealed record ReplayEventsResult(int StockDocuments, int OrderDeliveries,
 public sealed record ReplayEventsCommand(string Company, int After = 0, int Take = ReplayEventsHandler.DefaultTake) : ICommand<Result<ReplayEventsResult>>;
 
 public sealed class ReplayEventsHandler(
-    IRepository<StockDocument> documents, IReadRepository<StockMove> moves, IReadRepository<CompanyCopy> companies, IIntegrationEvents events)
+    IRepository<StockDocument> documents, IReadRepository<StockMove> moves, IReadRepository<CompanyCopy> companies, IIntegrationEvents events,
+    IReadRepository<Core.WarehouseAggregate.Warehouse> warehouses)
     : ICommandHandler<ReplayEventsCommand, Result<ReplayEventsResult>>
 {
     public const int DefaultTake = 1000;
@@ -37,8 +39,18 @@ public sealed class ReplayEventsHandler(
 
         var left = Math.Clamp(command.Take, 1, MaxTake);
         var after = Math.Max(command.After, 0);
-        int stock = 0, deliveries = 0;
+        int stock = 0, deliveries = 0, sentWarehouses = 0;
         var more = false;
+
+        if (command.After <= 0)
+        {
+            foreach (var warehouse in await warehouses.ListAsync(new Core.WarehouseAggregate.WarehousesSpec(company), ct))
+            {
+                Warehouses.WarehouseEvents.Publish(events, warehouse);
+                sentWarehouses++;
+            }
+            if (sentWarehouses > 0) await documents.SaveChangesAsync(ct);
+        }
 
         while (left > 0)
         {
@@ -66,6 +78,6 @@ public sealed class ReplayEventsHandler(
             if (!more) break;
         }
 
-        return new ReplayEventsResult(stock, deliveries, more ? after : null);
+        return new ReplayEventsResult(stock, deliveries, more ? after : null, sentWarehouses);
     }
 }

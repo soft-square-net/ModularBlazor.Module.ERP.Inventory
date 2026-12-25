@@ -150,7 +150,7 @@ public sealed class ReplayTests(PostgreSqlDatabase database) : IClassFixture<Pos
     {
         await using var context = database.For(tenant);
         var kit = new Kit(context, tenant);
-        return await new ReplayEventsHandler(kit.Documents, new EfRepository<StockMove>(context), new EfRepository<CompanyCopy>(context), kit.Events)
+        return await new ReplayEventsHandler(kit.Documents, new EfRepository<StockMove>(context), new EfRepository<CompanyCopy>(context), kit.Events, new EfRepository<Warehouse>(context))
             .Handle(new ReplayEventsCommand(company, after, take), Ct);
     }
 
@@ -174,7 +174,7 @@ public sealed class ReplayTests(PostgreSqlDatabase database) : IClassFixture<Pos
         var replayed = await ReplayAsync("rpl1");
 
         replayed.IsSuccess.ShouldBeTrue(string.Join("; ", replayed.Errors));
-        replayed.Value.ShouldBe(new ReplayEventsResult(4, 2, null));
+        replayed.Value.ShouldBe(new ReplayEventsResult(4, 2, null, 1));
         var again = await ReplayedEventsAsync("rpl1");
         again.Keys.ShouldBe(posting.Keys);
         foreach (var (key, data) in posting) again[key].ShouldBe(data, key);
@@ -215,7 +215,7 @@ public sealed class ReplayTests(PostgreSqlDatabase database) : IClassFixture<Pos
         var none = await ReplayAsync("rpl3");
 
         none.IsSuccess.ShouldBeTrue();
-        none.Value.ShouldBe(new ReplayEventsResult(0, 0, null));
+        none.Value.ShouldBe(new ReplayEventsResult(0, 0, null, 1));
         (await ReplayedEventsAsync("rpl3")).ShouldBeEmpty();
     }
 }

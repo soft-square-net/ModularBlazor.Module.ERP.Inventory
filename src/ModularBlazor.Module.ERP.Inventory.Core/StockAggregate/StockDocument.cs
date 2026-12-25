@@ -132,6 +132,11 @@ public sealed class StockDocument : AggregateRoot<int>, ITenantOwned
     public bool CustomerReturn { get; private set; }
 
     /// <summary>The document is against a Sales order: a delivery (an issue) or a customer return (a receipt).</summary>
+    /// <summary>The Manufacturing work order this document moves stock for: materials issued to it or finished goods received from it. Fixed when the document is made.</summary>
+    public string? ProductionOrder { get; private set; }
+
+    public bool IsProduction => ProductionOrder is not null;
+
     public bool AgainstSalesOrder => OrderNumber is not null && (Kind == StockKind.Issue || CustomerReturn);
 
     public string? Notes { get; private set; }
@@ -172,8 +177,10 @@ public sealed class StockDocument : AggregateRoot<int>, ITenantOwned
 
     public static StockDocument Create(
         StockKind kind, string companyCode, string warehouseCode, string? toWarehouseCode, DateOnly date, string? reference, string? notes,
-        IReadOnlyList<StockLineInput> lines, string? user, string? orderNumber = null, bool customerReturn = false)
+        IReadOnlyList<StockLineInput> lines, string? user, string? orderNumber = null, bool customerReturn = false, string? productionOrder = null)
     {
+        if (!string.IsNullOrWhiteSpace(productionOrder) && (kind is not (StockKind.Receipt or StockKind.Issue) || !string.IsNullOrWhiteSpace(orderNumber)))
+            throw new DomainException("A production document is a receipt or an issue, and is not against a Purchasing or Sales order.");
         if (!Enum.IsDefined(kind)) throw new DomainException("A stock document is a receipt, an issue, an adjustment or a transfer.");
         if (!string.IsNullOrWhiteSpace(orderNumber) && kind is not (StockKind.Receipt or StockKind.Issue))
             throw new DomainException("Only a receipt (a Purchasing order) or an issue (a Sales order) is made against an order.");
@@ -182,6 +189,7 @@ public sealed class StockDocument : AggregateRoot<int>, ITenantOwned
         var document = new StockDocument
         {
             CompanyCode = companyCode, Kind = kind, Status = StockStatus.Draft, CreatedBy = user, CustomerReturn = customerReturn,
+            ProductionOrder = string.IsNullOrWhiteSpace(productionOrder) ? null : Rules.Code(productionOrder, NumberMaxLength),
             OrderNumber = string.IsNullOrWhiteSpace(orderNumber) ? null : Rules.Code(orderNumber, OrderCopy.NumberMaxLength)
         };
         document.Set(warehouseCode, toWarehouseCode, date, reference, notes, lines);
@@ -195,7 +203,7 @@ public sealed class StockDocument : AggregateRoot<int>, ITenantOwned
         {
             CompanyCode = original.CompanyCode, Kind = original.Kind, Status = StockStatus.Posted, Number = number, Date = date,
             WarehouseCode = original.WarehouseCode, ToWarehouseCode = original.ToWarehouseCode, ReversesId = original.Id,
-            ReversesNumber = original.Number, OrderNumber = original.OrderNumber, CustomerReturn = original.CustomerReturn, CreatedBy = user, PostedBy = user, PostedAt = at
+            ReversesNumber = original.Number, OrderNumber = original.OrderNumber, CustomerReturn = original.CustomerReturn, ProductionOrder = original.ProductionOrder, CreatedBy = user, PostedBy = user, PostedAt = at
         };
         reversal._lines.AddRange(original.Lines.OrderBy(l => l.LineNumber)
             .Select(l => new StockLine(l.LineNumber, l.ItemCode, l.LocationCode, l.ToLocationCode, l.Quantity, l.UnitCost, l.BatchCode, l.ExpiryDate, l.Serials, l.OrderLine)));

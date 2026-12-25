@@ -89,6 +89,7 @@ public sealed class StockDocumentConfiguration : IEntityTypeConfiguration<StockD
         document.Property(d => d.ToWarehouseCode).HasMaxLength(Rules.CodeMaxLength);
         document.Property(d => d.Reference).HasMaxLength(StockDocument.ReferenceMaxLength);
         document.Property(d => d.OrderNumber).HasMaxLength(OrderCopy.NumberMaxLength);
+        document.Property(d => d.ProductionOrder).HasMaxLength(StockDocument.NumberMaxLength);
         document.Property(d => d.Notes).HasMaxLength(StockDocument.TextMaxLength);
         document.Property(d => d.ReversesNumber).HasMaxLength(StockDocument.NumberMaxLength);
         document.Property(d => d.ReversedByNumber).HasMaxLength(StockDocument.NumberMaxLength);
@@ -278,6 +279,21 @@ public sealed class StockCountConfiguration : IEntityTypeConfiguration<StockCoun
             line.Ignore(l => l.Difference);
         });
         count.Navigation(c => c.Lines).UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+}
+
+public sealed class ProductionRequestConfiguration : IEntityTypeConfiguration<ProductionRequest>
+{
+    public void Configure(EntityTypeBuilder<ProductionRequest> request)
+    {
+        request.ToTable("production_requests");
+        request.Property(r => r.CompanyCode).HasMaxLength(Rules.CompanyCodeMaxLength);
+        request.Property(r => r.RequestId).HasMaxLength(ProductionRequest.RequestIdMaxLength);
+        request.Property(r => r.OrderNumber).HasMaxLength(StockDocument.NumberMaxLength);
+        request.Property(r => r.Kind).HasMaxLength(10);
+        request.Property(r => r.DocumentNumber).HasMaxLength(StockDocument.NumberMaxLength);
+        request.Property(r => r.Reason).HasMaxLength(ProductionRequest.ReasonMaxLength);
+        request.HasIndex(r => new { r.TenantId, r.CompanyCode, r.RequestId }).IsUnique();
     }
 }
 

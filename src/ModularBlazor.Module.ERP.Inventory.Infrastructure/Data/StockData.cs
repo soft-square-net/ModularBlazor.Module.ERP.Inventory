@@ -148,6 +148,14 @@ public sealed class StockStore(InventoryDbContext db) : IStockStore
             throw new InvalidOperationException($"The level of {item} in {warehouse} is not locked, so its balances are not read.");
     }
 
+    public void Discard()
+    {
+        _levels.Clear();
+        _balances.Clear();
+        _added.Clear();
+        db.ChangeTracker.Clear();
+    }
+
     public void Add(StockMove move)
     {
         db.Add(move);

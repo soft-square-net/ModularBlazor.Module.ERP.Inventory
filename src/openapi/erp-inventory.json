@@ -3,7 +3,7 @@
   "info": {
     "title": "Inventory",
     "description": "ERP inventory: each company's warehouses and their locations, stock settings, and the items stock is kept for.",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "servers": [
     {
@@ -2250,6 +2250,11 @@
               "integer"
             ],
             "format": "int32"
+          },
+          "warehouses": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
           }
         }
       },

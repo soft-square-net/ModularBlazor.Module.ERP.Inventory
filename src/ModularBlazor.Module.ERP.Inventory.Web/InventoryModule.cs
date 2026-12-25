@@ -7,7 +7,7 @@ namespace ModularBlazor.Module.ERP.Inventory.Web;
 
 public sealed class InventoryModule : IRuntimeModule
 {
-    public ModuleManifest Manifest { get; } = new("erp-inventory", "Inventory", "0.2.0", "erp-inventory")
+    public ModuleManifest Manifest { get; } = new("erp-inventory", "Inventory", "0.3.0", "erp-inventory")
     {
         Description = "ERP inventory: each company's warehouses and their locations, stock settings, and the items stock is kept for.",
         DefaultSettings = new Dictionary<string, string?> { ["Inventory:ApiBaseUrl"] = "" },
